@@ -2,6 +2,7 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { filterExpenses, otherLabel, summarizeOther } from "./expenseFilters";
 
 type Category =
   | "Food"
@@ -20,6 +21,7 @@ type Expense = {
   amount: number;
   category: Category;
   note: string;
+  label?: string;
   date: string;
 };
 
@@ -70,6 +72,7 @@ const categories: { name: Category; icon: string; color: string }[] = [
 
 const categoryNames = new Set<Category>(categories.map((item) => item.name));
 const expenseStorageKey = "pocket-expenses-v3";
+const expenseMigrationKey = "pocket-expenses-v3-migrated";
 const incomeStorageKey = "pocket-incomes-v1";
 const targetStorageKey = "pocket-budgets-v3";
 const openingBalanceStorageKey = "pocket-opening-balances-v1";
@@ -146,6 +149,7 @@ function parseExpense(value: unknown): Expense | null {
     amount: candidate.amount,
     category: category as Category,
     note: candidate.note,
+    label: typeof candidate.label === "string" ? candidate.label.trim().slice(0, 40) : undefined,
     date: candidate.date,
   };
 }
@@ -184,11 +188,15 @@ function loadSavedIncomes() {
 }
 
 function loadSavedExpenses() {
-  const keys = new Set<string>(["pocket-expenses", expenseStorageKey]);
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
-    if (key && /^pocket-.+-expenses$/.test(key)) keys.add(key);
+  const keys = new Set<string>();
+  if (localStorage.getItem(expenseMigrationKey) !== "true") {
+    keys.add("pocket-expenses");
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key && /^pocket-.+-expenses$/.test(key)) keys.add(key);
+    }
   }
+  keys.add(expenseStorageKey);
 
   const byId = new Map<string, Expense>();
   for (const key of keys) {
@@ -208,6 +216,7 @@ function loadSavedExpenses() {
 
   const migrated = Array.from(byId.values());
   localStorage.setItem(expenseStorageKey, JSON.stringify(migrated));
+  localStorage.setItem(expenseMigrationKey, "true");
   return migrated;
 }
 
@@ -458,6 +467,7 @@ export default function PocketDashboard() {
   const [source, setSource] = useState("");
   const [category, setCategory] = useState<Category>("Food");
   const [note, setNote] = useState("");
+  const [otherLabelDraft, setOtherLabelDraft] = useState("");
   const [date, setDate] = useState(today());
   const [editingTarget, setEditingTarget] = useState(false);
   const [targetDraft, setTargetDraft] = useState("");
@@ -472,8 +482,11 @@ export default function PocketDashboard() {
   const [hydrated, setHydrated] = useState(false);
   const [theme, setTheme] = useState<Theme | null>(null);
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>("All");
+  const [otherFilter, setOtherFilter] = useState<string | null>(null);
+  const [ledgerSearch, setLedgerSearch] = useState("");
   const [activeView, setActiveView] = useState<AppView>("home");
   const [addingExpense, setAddingExpense] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<{ type: EntryType; id: string } | null>(null);
   const [entryAdded, setEntryAdded] = useState<EntryType | null>(null);
   const [backupOpen, setBackupOpen] = useState(false);
   const [backupMessage, setBackupMessage] = useState("");
@@ -568,6 +581,8 @@ export default function PocketDashboard() {
     // Changing month always starts the ledger on its complete, unfiltered view.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLedgerFilter("All");
+    setOtherFilter(null);
+    setLedgerSearch("");
   }, [selectedMonth]);
 
   const monthExpenses = useMemo(
@@ -722,11 +737,16 @@ export default function PocketDashboard() {
   );
 
   const ledgerExpenses = useMemo(
-    () => ledgerFilter === "All" ? monthExpenses : monthExpenses.filter((expense) => expense.category === ledgerFilter),
-    [ledgerFilter, monthExpenses],
+    () => filterExpenses(monthExpenses, ledgerFilter, otherFilter, ledgerSearch),
+    [ledgerFilter, ledgerSearch, monthExpenses, otherFilter],
   );
 
   const ledgerTotal = ledgerExpenses.reduce((total, expense) => total + expense.amount, 0);
+  const otherBreakdown = useMemo(() => summarizeOther(monthExpenses), [monthExpenses]);
+  const existingOtherLabels = useMemo(
+    () => [...new Set(expenses.filter((expense) => expense.category === "Other").map(otherLabel))].sort(),
+    [expenses],
+  );
 
   const expenseGroups = useMemo(() => {
     const groups: { date: string; total: number; expenses: Expense[] }[] = [];
@@ -745,31 +765,40 @@ export default function PocketDashboard() {
   function addEntry(event: FormEvent) {
     event.preventDefault();
     const parsedAmount = Number(amount);
-    if (!parsedAmount || parsedAmount <= 0) return;
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
 
     const entryDate = date || today();
     if (entryType === "income") {
-      setIncomes((current) => [...current, {
-        id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      const entry: Income = {
+        id: editingEntry?.type === "income" ? editingEntry.id : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         amount: parsedAmount,
         source: source.trim(),
         date: entryDate,
-      }]);
+      };
+      setIncomes((current) => editingEntry?.type === "income"
+        ? current.map((item) => item.id === editingEntry.id ? entry : item)
+        : [...current, entry]);
     } else {
-      setExpenses((current) => [...current, {
-        id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      const entry: Expense = {
+        id: editingEntry?.type === "expense" ? editingEntry.id : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
         amount: parsedAmount,
         category,
         note: note.trim(),
+        label: category === "Other" ? otherLabelDraft.trim().slice(0, 40) : undefined,
         date: entryDate,
-      }]);
+      };
+      setExpenses((current) => editingEntry?.type === "expense"
+        ? current.map((item) => item.id === editingEntry.id ? entry : item)
+        : [...current, entry]);
     }
     setSelectedMonth(entryDate.slice(0, 7));
     setAmount("");
     setNote("");
+    setOtherLabelDraft("");
     setSource("");
+    setEditingEntry(null);
     setAddingExpense(false);
-    setEntryAdded(entryType);
+    setEntryAdded(editingEntry ? null : entryType);
     window.setTimeout(() => setEntryAdded(null), 2400);
   }
 
@@ -971,8 +1000,14 @@ export default function PocketDashboard() {
 
   function selectCategory(filter: LedgerFilter) {
     setLedgerFilter(filter);
+    setOtherFilter(null);
     setActiveView("transactions");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function changeLedgerFilter(filter: LedgerFilter) {
+    setLedgerFilter(filter);
+    setOtherFilter(null);
   }
 
   function changeView(view: AppView) {
@@ -981,11 +1016,34 @@ export default function PocketDashboard() {
   }
 
   function openAddExpense() {
+    setEditingEntry(null);
     setEntryType("expense");
     setAmount("");
     setNote("");
+    setOtherLabelDraft("");
     setSource("");
+    setCategory("Food");
     setDate(selectedMonth === monthKey() ? today() : `${selectedMonth}-01`);
+    setAddingExpense(true);
+  }
+
+  function openEditExpense(expense: Expense) {
+    setEditingEntry({ type: "expense", id: expense.id });
+    setEntryType("expense");
+    setAmount(String(expense.amount));
+    setCategory(expense.category);
+    setNote(expense.note);
+    setOtherLabelDraft(expense.label ?? "");
+    setDate(expense.date);
+    setAddingExpense(true);
+  }
+
+  function openEditIncome(income: Income) {
+    setEditingEntry({ type: "income", id: income.id });
+    setEntryType("income");
+    setAmount(String(income.amount));
+    setSource(income.source);
+    setDate(income.date);
     setAddingExpense(true);
   }
 
@@ -1223,6 +1281,7 @@ export default function PocketDashboard() {
                       <span>{expenseDateLabel(income.date)} · Income</span>
                     </div>
                     <strong className="income-amount">+{money.format(income.amount)}</strong>
+                    <button className="row-edit-button" type="button" onClick={() => openEditIncome(income)} aria-label={`Edit ${income.source || "income"}`}>Edit</button>
                     <button className="delete-button" type="button" onClick={() => removeIncome(income.id)} aria-label={`Delete ${income.source || "income"}`}>×</button>
                   </article>
                 ))}
@@ -1241,13 +1300,33 @@ export default function PocketDashboard() {
           </div>
 
           <div className="expense-filters" aria-label="Filter monthly expenses">
-            <button type="button" className={ledgerFilter === "All" ? "active" : ""} onClick={() => setLedgerFilter("All")}>All</button>
+            <button type="button" className={ledgerFilter === "All" ? "active" : ""} onClick={() => changeLedgerFilter("All")}>All</button>
             {categories.map((item) => (
-              <button key={item.name} type="button" className={ledgerFilter === item.name ? "active" : ""} onClick={() => setLedgerFilter(item.name)}>
+              <button key={item.name} type="button" className={ledgerFilter === item.name ? "active" : ""} onClick={() => changeLedgerFilter(item.name)}>
                 {item.icon} {item.name}
               </button>
             ))}
           </div>
+          <label className="ledger-search">
+            <span>Search transactions</span>
+            <input type="search" value={ledgerSearch} onChange={(event) => setLedgerSearch(event.target.value)} placeholder="Search a name, note or label" />
+          </label>
+          {ledgerFilter === "Other" && otherBreakdown.length > 0 && (
+            <section className="other-breakdown" aria-label="Other spending by name">
+              <div className="other-breakdown-heading">
+                <strong>What makes up Other</strong>
+                <span>Tap a name to see its transactions</span>
+              </div>
+              <div className="other-label-filters">
+                <button type="button" className={!otherFilter ? "active" : ""} onClick={() => setOtherFilter(null)}>All Other</button>
+                {otherBreakdown.map(([key, item]) => (
+                  <button key={key} type="button" className={otherFilter === key ? "active" : ""} onClick={() => setOtherFilter(key)} aria-pressed={otherFilter === key}>
+                    <span>{item.name}</span><strong>{money.format(item.total)}</strong><small>{item.count} {item.count === 1 ? "entry" : "entries"}</small>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
 
           {expenseGroups.length ? (
             <div className="expense-groups">
@@ -1265,9 +1344,10 @@ export default function PocketDashboard() {
                           <span className="expense-icon" style={{ background: `${item.color}22` }}>{item.icon}</span>
                           <div className="expense-copy">
                             <strong>{expense.note || expense.category}</strong>
-                            <span>{expenseDateLabel(expense.date)} · {expense.category}</span>
+                            <span>{expenseDateLabel(expense.date)} · {expense.category}{expense.category === "Other" && expense.label ? ` · ${expense.label}` : ""}</span>
                           </div>
                           <strong className="expense-amount">−{money.format(expense.amount)}</strong>
+                          <button className="row-edit-button" type="button" onClick={() => openEditExpense(expense)} aria-label={`Edit ${expense.note || expense.category} expense`}>Edit</button>
                           <button className="delete-button" type="button" onClick={() => removeExpense(expense.id)} aria-label={`Delete ${expense.note || expense.category} expense`}>×</button>
                         </article>
                       );
@@ -1278,7 +1358,7 @@ export default function PocketDashboard() {
               {ledgerExpenses.length > 8 && <button className="back-to-top" type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Back to top</button>}
             </div>
           ) : (
-            <div className="empty-state"><span aria-hidden="true">◎</span><strong>No expenses here</strong><p>Add an expense or choose another category.</p></div>
+            <div className="empty-state"><span aria-hidden="true">◎</span><strong>No expenses here</strong><p>Try another name or category.</p></div>
           )}
         </section>
       )}
@@ -1464,7 +1544,7 @@ export default function PocketDashboard() {
             </article>
           </div>
 
-          <p className="settings-version">Pocket Expense &middot; Phase 1 professional interface</p>
+          <p className="settings-version">Pocket &middot; Version 1.1.0</p>
         </section>
       )}
 
@@ -1493,14 +1573,14 @@ export default function PocketDashboard() {
         <div className="modal-backdrop add-expense-backdrop" role="presentation" onMouseDown={() => setAddingExpense(false)}>
           <form className="target-modal add-expense-modal" onSubmit={addEntry} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="new-expense-title">
             <button className="modal-close" type="button" onClick={() => setAddingExpense(false)} aria-label="Close">{"\u00d7"}</button>
-            <p className="eyebrow">Quick entry</p>
-            <h2 id="new-expense-title">Add {entryType}</h2>
-            <p className="modal-description">{entryType === "expense" ? "Record what you spent and Pocket will update this month automatically." : "Record money you received. It will increase your available balance."}</p>
+            <p className="eyebrow">{editingEntry ? "Transaction details" : "Quick entry"}</p>
+            <h2 id="new-expense-title">{editingEntry ? "Edit" : "Add"} {entryType}</h2>
+            <p className="modal-description">{editingEntry ? "Update the details below. Your monthly totals will recalculate automatically." : entryType === "expense" ? "Record what you spent and Pocket will update this month automatically." : "Record money you received. It will increase your available balance."}</p>
 
-            <div className="entry-type-toggle" role="group" aria-label="Entry type">
+            {!editingEntry && <div className="entry-type-toggle" role="group" aria-label="Entry type">
               <button type="button" className={entryType === "expense" ? "active" : ""} onClick={() => setEntryType("expense")}>Expense</button>
               <button type="button" className={entryType === "income" ? "active income-active" : ""} onClick={() => setEntryType("income")}>Income</button>
-            </div>
+            </div>}
 
             <label className="expense-amount-field">
               <span>Amount</span>
@@ -1526,11 +1606,19 @@ export default function PocketDashboard() {
               </label>
             )}
 
+            {entryType === "expense" && category === "Other" && (
+              <label className="other-label-field">
+                <span>Name within Other (optional)</span>
+                <input value={otherLabelDraft} onChange={(event) => setOtherLabelDraft(event.target.value)} list="other-label-suggestions" maxLength={40} placeholder="e.g. SIP, Gifts, Home" />
+                <small>Use the same name to see its combined total in Other.</small>
+                <datalist id="other-label-suggestions">{existingOtherLabels.map((label) => <option key={label} value={label} />)}</datalist>
+              </label>
+            )}
             <div className="details-row modal-details-row">
               {entryType === "expense" && <label><span>Note</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="What was it for?" aria-label="Expense note" /></label>}
               <label><span>Date</span><input value={date} onChange={(event) => setDate(event.target.value)} type="date" aria-label="Expense date" required /></label>
             </div>
-            <button className="primary-button" type="submit">Save {entryType}</button>
+            <button className="primary-button" type="submit">{editingEntry ? "Save changes" : `Save ${entryType}`}</button>
           </form>
         </div>
       )}

@@ -1361,6 +1361,97 @@ h2 { font-size: clamp(19px, 4vw, 23px); }
 .expense-amount { font-size: 13px; }
 .delete-button { font-size: 20px; min-height: 42px; min-width: 36px; }
 
+.row-edit-button {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 750;
+  min-height: 42px;
+  padding: 0 10px;
+}
+
+.ledger-search,
+.other-label-field {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0;
+}
+
+.ledger-search span,
+.other-label-field span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ledger-search input,
+.other-label-field input {
+  background: var(--card-soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  font: inherit;
+  min-height: 44px;
+  padding: 0 13px;
+  width: 100%;
+}
+
+.other-label-field small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.other-breakdown {
+  background: var(--card-soft);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin: 16px 0;
+  padding: 14px;
+}
+
+.other-breakdown-heading {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.other-breakdown-heading strong { font-size: 14px; }
+.other-breakdown-heading span { color: var(--muted); font-size: 12px; }
+
+.other-label-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.other-label-filters button {
+  align-items: baseline;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 9px 12px;
+}
+
+.other-label-filters button.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.other-label-filters button span,
+.other-label-filters button strong { font-size: 12px; }
+.other-label-filters button small { color: var(--muted); font-size: 11px; }
+
 .back-to-top {
   background: transparent;
   border: 1px solid var(--line);
