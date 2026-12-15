@@ -2755,3 +2755,136 @@ h1, h2 { text-wrap: balance; }
 .settings-select { margin-top: var(--space-3); }
 .settings-select.plan-field span { color: var(--ink); }
 .empty-state .text-button { margin-top: var(--space-1); }
+
+/* ==========================================================================
+   Theme 2.0 — neutral canvas, white cards, ink text, one blue accent.
+   Everything below only re-colours; layout rules above are unchanged.
+   ========================================================================== */
+:root {
+  --ink: #0f172a;
+  --muted: #55627a;
+  --paper: #f4f6fa;
+  --paper-glow: transparent;
+  --card: #ffffff;
+  --card-soft: #f1f4f9;
+  --card-raised: #ffffff;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --accent: #2563eb;
+  --accent-deep: #1d4ed8;
+  --accent-soft: #e8f0fe;
+  --lime: #60a5fa;
+  --warning: #b91c3c;
+  --warning-soft: #fdf0f2;
+  --success: #15803d;
+  --success-soft: #e9f6ee;
+  --track: #e6ebf2;
+  --placeholder: #7b879b;
+  --focus: rgba(37, 99, 235, .3);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 6px 20px rgba(15, 23, 42, .05);
+  --target-start: #1b2740;
+  --target-end: #0f172a;
+  --on-accent: #ffffff;
+  --hero-ring: #60a5fa;
+  --spent: #e5484d;
+}
+:root[data-theme="dark"] {
+  --ink: #f1f5f9;
+  --muted: #a3b0c6;
+  --paper: #0a101d;
+  --paper-glow: transparent;
+  --card: #131b2c;
+  --card-soft: #1b2539;
+  --card-raised: #182236;
+  --line: #243049;
+  --line-strong: #34435f;
+  --accent: #6ea8fe;
+  --accent-deep: #4f8ff7;
+  --accent-soft: #1a2a4a;
+  --lime: #7cc0ff;
+  --warning: #ff9aa8;
+  --warning-soft: #3a1b25;
+  --success: #5fd18b;
+  --success-soft: #16301f;
+  --track: #232f47;
+  --placeholder: #7f8ca5;
+  --focus: rgba(110, 168, 254, .38);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .22);
+  --target-start: #1d2c4d;
+  --target-end: #152038;
+  --on-accent: #0a101d;
+  --hero-ring: #7cc0ff;
+  --spent: #ff8a8f;
+}
+
+/* Canvas: flat, no tinted glows */
+html, body { background: var(--paper); }
+body, .app-shell { background-image: none; }
+
+/* Surfaces */
+.panel, .month-switcher, .professional-nav, .limits-card, .privacy-card, .settings-card, .insight-card,
+.transactions-ledger, .ledger-day, .category-card, .savings-card {
+  border-color: var(--line);
+  box-shadow: var(--card-shadow);
+}
+.modal-backdrop, .drawer-backdrop, .choice-backdrop { background: rgba(8, 13, 26, .56); }
+.target-modal, .choice-sheet, .app-drawer, .setup-modal { border-color: var(--line); }
+
+/* Hero cards: ink, not a coloured gradient */
+.target-card, .transactions-overview-card, .report-hero, .settings-profile-card, .month-end-summary, .lock-screen-card {
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .16);
+}
+.target-card, .transactions-overview-card {
+  background: linear-gradient(160deg, var(--target-start), var(--target-end));
+  border: 1px solid rgba(255, 255, 255, .06);
+}
+:root[data-theme="dark"] .target-card, :root[data-theme="dark"] .transactions-overview-card { border-color: var(--line-strong); box-shadow: none; }
+.target-card-reached { background: linear-gradient(160deg, #6b1626, #3d0c17); }
+.target-card-reached .target-track span { background: #ffb3bd; }
+
+/* Buttons */
+.primary-button, .floating-add, .pocket-note-form button, .category-create-form button,
+:root[data-theme="dark"] .primary-button, :root[data-theme="dark"] .floating-add,
+:root[data-theme="dark"] .pocket-note-form button, :root[data-theme="dark"] .category-create-form button {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.primary-button:active, .floating-add:active { background: var(--accent-deep); }
+.floating-add { box-shadow: 0 8px 20px rgba(37, 99, 235, .32); }
+:root[data-theme="dark"] .floating-add { box-shadow: 0 8px 20px rgba(0, 0, 0, .4); }
+.secondary-button { background: var(--card); border: 1px solid var(--line-strong); color: var(--ink); }
+.entry-type-toggle button.active { color: var(--on-accent); }
+
+/* Navigation */
+.professional-nav button { color: var(--muted); }
+.professional-nav button.active { color: var(--accent); }
+.professional-nav button.active small { font-weight: 600; }
+
+/* Income and savings greens that pass contrast */
+.entry-type-toggle button.income-active { background: var(--success); color: #fff; }
+:root[data-theme="dark"] .entry-type-toggle button.income-active { color: #06200f; }
+.income-heading > strong, .income-amount, .income-icon { color: var(--success); }
+.income-ledger { background: var(--card); border: 1px solid var(--line); box-shadow: var(--card-shadow); }
+.income-row { background: var(--success-soft); }
+.savings-goal-card { background: var(--card); border: 1px solid var(--line); box-shadow: var(--card-shadow); }
+.savings-goal-card-warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--line)); }
+.savings-goal-icon { background: var(--accent-soft); color: var(--accent); }
+.savings-goal-track span { background: var(--accent); }
+.income-icon { background: color-mix(in srgb, var(--success) 14%, transparent); }
+.income-row { border-color: color-mix(in srgb, var(--success) 16%, var(--line)); }
+.month-end-summary-success::before { background: var(--success); }
+.balance-circle-dot-spent { background: var(--spent); }
+.balance-bar-spent { background: var(--spent); }
+.balance-bar-saved { background: var(--accent); }
+
+/* Status bar strip on the phone */
+:root.pocket-native body::before { background: #0f172a; }
+:root[data-theme="dark"].pocket-native body::before { background: #0a101d; }
+
+/* Brand mark in the new palette */
+.brand-mark, .drawer-monogram { background-image: url("/brand-mark.svg"); }
+
+/* Type: tighter, heavier headings; numbers aligned */
+h1, h2, h3 { letter-spacing: -.015em; }
+h1 { font-weight: 700; }
+h2 { font-weight: 650; }

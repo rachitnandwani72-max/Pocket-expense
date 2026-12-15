@@ -487,17 +487,17 @@ function WeeklyTrendChart({ values, theme, money }: { values: number[]; theme: T
       context.lineTo(points[0].x, height - chart.bottom);
       context.closePath();
       const area = context.createLinearGradient(0, chart.top, 0, height - chart.bottom);
-      area.addColorStop(0, "rgba(214,170,125,.42)");
-      area.addColorStop(.45, "rgba(214,170,125,.18)");
-      area.addColorStop(1, "rgba(214,170,125,0)");
+      area.addColorStop(0, "rgba(59,130,246,.30)");
+      area.addColorStop(.45, "rgba(59,130,246,.12)");
+      area.addColorStop(1, "rgba(59,130,246,0)");
       context.fillStyle = area;
       context.fill();
 
       tracePath();
       const line = context.createLinearGradient(chart.left, 0, width - chart.right, 0);
-      line.addColorStop(0, theme === "dark" ? "#e9c5a7" : "#633947");
-      line.addColorStop(.52, theme === "dark" ? "#e0b891" : "#9a6a58");
-      line.addColorStop(1, "#d6aa7d");
+      line.addColorStop(0, theme === "dark" ? "#4f8ff7" : "#1d4ed8");
+      line.addColorStop(.52, theme === "dark" ? "#6ea8fe" : "#2563eb");
+      line.addColorStop(1, theme === "dark" ? "#7cc0ff" : "#60a5fa");
       context.strokeStyle = line;
       context.lineWidth = 3;
       context.lineCap = "round";
@@ -507,13 +507,13 @@ function WeeklyTrendChart({ values, theme, money }: { values: number[]; theme: T
       context.stroke();
       context.shadowBlur = 0;
 
-      const textColor = theme === "dark" ? "#bfb0ad" : "#77696a";
+      const textColor = theme === "dark" ? "#a3b0c6" : "#55627a";
       context.fillStyle = textColor;
       context.font = "600 11px system-ui, sans-serif";
       context.textAlign = "center";
       points.forEach((point, index) => {
         context.beginPath();
-        context.fillStyle = index === points.length - 1 ? "#d6aa7d" : theme === "dark" ? "#e9c5a7" : "#633947";
+        context.fillStyle = index === points.length - 1 ? (theme === "dark" ? "#7cc0ff" : "#60a5fa") : theme === "dark" ? "#6ea8fe" : "#2563eb";
         context.arc(point.x, point.y, 4, 0, Math.PI * 2);
         context.fill();
         context.fillStyle = textColor;
@@ -798,7 +798,7 @@ export default function PocketDashboard() {
   useEffect(() => {
     if (!theme) return;
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#fff8f1" : "#211d20");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f6fa" : "#0a101d");
     localStorage.setItem("pocket-theme", theme);
   }, [theme]);
 
@@ -1879,7 +1879,7 @@ export default function PocketDashboard() {
               </div>
               <div
                 className="target-progress-ring"
-                style={{ background: `conic-gradient(${targetReached ? "#ffd6ce" : "var(--lime)"} ${targetProgress}%, rgba(255,255,255,.16) 0)` }}
+                style={{ background: `conic-gradient(${targetReached ? "#ffb3bd" : "var(--hero-ring)"} ${targetProgress}%, rgba(255,255,255,.16) 0)` }}
                 role="progressbar"
                 aria-label="Monthly target used"
                 aria-valuemin={0}
