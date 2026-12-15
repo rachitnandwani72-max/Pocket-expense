@@ -39,7 +39,7 @@ public class PocketDataPlugin extends Plugin {
             result.put("data", cursor.moveToFirst() ? cursor.getString(0) : JSONObject.NULL);
             call.resolve(result);
         } catch (Exception error) {
-            call.reject("Pocket could not read its local database.", error);
+            call.reject("Expense Studio could not read its local database.", error);
         }
     }
 
@@ -47,13 +47,15 @@ public class PocketDataPlugin extends Plugin {
     public void writeSnapshot(PluginCall call) {
         String data = call.getString("data");
         if (data == null || data.length() > 10 * 1024 * 1024) {
-            call.reject("The Pocket data is missing or too large.");
+            call.reject("The app data is missing or too large.");
             return;
         }
         try {
             JSONObject parsed = new JSONObject(data);
-            if (!"Pocket".equals(parsed.optString("app")) || parsed.optInt("version") < 5) {
-                call.reject("The Pocket data format is not supported.");
+            String app = parsed.optString("app");
+            if (!("Pocket".equals(app) || "Rupelle".equals(app) || "Expense Studio".equals(app))
+                    || parsed.optInt("version") < 5) {
+                call.reject("The app data format is not supported.");
                 return;
             }
             try (Database helper = new Database(this)) {
@@ -70,7 +72,7 @@ public class PocketDataPlugin extends Plugin {
             result.put("saved", true);
             call.resolve(result);
         } catch (Exception error) {
-            call.reject("Pocket could not save its local database.", error);
+            call.reject("Expense Studio could not save its local database.", error);
         }
     }
 }

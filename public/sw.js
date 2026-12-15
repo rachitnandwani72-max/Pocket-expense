@@ -1,4 +1,4 @@
-const CACHE_NAME = "pocket-offline-v20";
+const CACHE_NAME = "pocket-offline-v26";
 const APP_SHELL = [
   "/manifest.webmanifest",
   "/favicon-32.png",

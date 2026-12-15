@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1728" height="910" viewBox="0 0 1728 910">
+  <rect width="1728" height="910" fill="#fff8f1"/>
+  <circle cx="1570" cy="80" r="410" fill="#f3e5df"/>
+  <rect x="180" y="185" width="156" height="156" rx="36" fill="#512b35"/>
+  <path d="M229 211h58a8 8 0 0 1 8 8v93l-9-7-8 7-8-7-8 7-8-7-8 7-8-7-9 7v-93a8 8 0 0 1 8-8Z" fill="#fff8f1"/>
+  <path d="M244 231h36m-36 12h36" stroke="#d6aa7d" stroke-width="5" stroke-linecap="round"/>
+  <text x="262" y="289" text-anchor="middle" fill="#512b35" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="600">₹</text>
+  <circle cx="297" cy="228" r="11" fill="#d6aa7d" stroke="#512b35" stroke-width="4"/>
+  <text x="180" y="486" fill="#322328" font-family="Arial, Helvetica, sans-serif" font-size="99" font-weight="500" letter-spacing="-4">Expense Studio</text>
+  <text x="184" y="565" fill="#7e6b69" font-family="Arial, Helvetica, sans-serif" font-size="39">Track your spending. Plan what stays.</text>
+  <path d="M1070 660h370" stroke="#e7d0c4" stroke-width="19" stroke-linecap="round"/>
+  <path d="M1070 660h214" stroke="#512b35" stroke-width="19" stroke-linecap="round"/>
+  <circle cx="1284" cy="660" r="18" fill="#d6aa7d"/>
+</svg>
