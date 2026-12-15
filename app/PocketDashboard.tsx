@@ -974,7 +974,7 @@ export default function PocketDashboard() {
     navigator.serviceWorker.ready
       .then((registration) => registration.showNotification("Monthly expense target reached", notificationOptions))
       .catch(() => new Notification("Monthly expense target reached", notificationOptions));
-  }, [hydrated, selectedMonth, spent, target, targetAlertsEnabled, targetReached]);
+  }, [hydrated, money, selectedMonth, spent, target, targetAlertsEnabled, targetReached]);
 
   const builtInNames = new Set(categories.map((item) => item.name.toLocaleLowerCase()));
   const knownCategories = [...categories, ...customCategories.filter((item) => !builtInNames.has(item.name.toLocaleLowerCase()))];
