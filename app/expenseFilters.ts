@@ -3,7 +3,10 @@ export type ExpenseFilterItem = {
   category: string;
   note: string;
   label?: string;
+  date?: string;
 };
+
+export type ExpenseRange = { from?: string; to?: string; min?: number; max?: number };
 
 export function otherLabel(expense: ExpenseFilterItem) {
   return expense.label?.trim() || expense.note.trim() || "Unlabelled";
@@ -14,9 +17,14 @@ export function filterExpenses<T extends ExpenseFilterItem>(
   category: string,
   otherName: string | null,
   search: string,
+  range: ExpenseRange = {},
 ): T[] {
   const query = search.trim().toLocaleLowerCase();
   return expenses.filter((expense) => {
+    if (range.from && (expense.date ?? "") < range.from) return false;
+    if (range.to && (expense.date ?? "") > range.to) return false;
+    if (range.min !== undefined && expense.amount < range.min) return false;
+    if (range.max !== undefined && expense.amount > range.max) return false;
     if (category !== "All" && expense.category !== category) return false;
     if (category === "Other" && otherName && otherLabel(expense).toLocaleLowerCase() !== otherName) return false;
     return !query || [expense.note, expense.category, expense.label ?? ""]

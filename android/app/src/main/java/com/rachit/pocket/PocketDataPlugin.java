@@ -3,6 +3,7 @@ package com.rachit.pocket;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.view.WindowManager;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -41,6 +42,20 @@ public class PocketDataPlugin extends Plugin {
         } catch (Exception error) {
             call.reject("Expense Studio could not read its local database.", error);
         }
+    }
+
+    /** Hides the app's contents in the recent-apps preview and blocks screenshots while the app lock is on. */
+    @PluginMethod
+    public void setPrivacyScreen(PluginCall call) {
+        final boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        getActivity().runOnUiThread(() -> {
+            if (enabled) {
+                getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } else {
+                getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            call.resolve();
+        });
     }
 
     @PluginMethod

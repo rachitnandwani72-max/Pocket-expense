@@ -20,3 +20,16 @@ test("Other name filter and search combine without including other categories", 
   assert.deepEqual(filterExpenses(entries, "Other", "sip", "investment").map((item) => item.id), ["new"]);
   assert.deepEqual(filterExpenses(entries, "All", null, "lunch").map((item) => item.id), ["food"]);
 });
+
+test("date and amount ranges combine with category and search", () => {
+  const rows = [
+    { amount: 120, category: "Food", note: "Tea", date: "2026-12-02" },
+    { amount: 900, category: "Food", note: "Dinner", date: "2026-12-10" },
+    { amount: 950, category: "Travel", note: "Cab", date: "2026-12-10" },
+    { amount: 4000, category: "Food", note: "Party", date: "2026-12-20" },
+  ];
+  assert.deepEqual(filterExpenses(rows, "All", null, "", { from: "2026-12-05", to: "2026-12-15" }).map((row) => row.note), ["Dinner", "Cab"]);
+  assert.deepEqual(filterExpenses(rows, "Food", null, "", { min: 500, max: 1000 }).map((row) => row.note), ["Dinner"]);
+  assert.deepEqual(filterExpenses(rows, "All", null, "par", { min: 1000 }).map((row) => row.note), ["Party"]);
+  assert.equal(filterExpenses(rows, "All", null, "", {}).length, 4);
+});

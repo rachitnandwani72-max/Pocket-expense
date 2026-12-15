@@ -11,6 +11,10 @@
 - Automatic daily copies of the data (last 7 days) with restore preview.
 - Drawn icon set replaces text glyphs; small labels raised to 12px; reduced-motion support; 48px touch targets.
 - Weekly trend chart recoloured to the app palette.
+- Filter expenses by date range and amount as well as category; rename your own categories; choose a currency.
+- Android back button closes sheets and inner pages before leaving the app.
+- With app lock on, the app is hidden in the recent-apps view and screenshots are blocked.
+- Release build script, privacy policy, Play Store listing text and release checklist in `docs/`.
 - Money rules covered by unit tests (`tests/money-plan.test.mjs`).
 
 ## 1.5.2

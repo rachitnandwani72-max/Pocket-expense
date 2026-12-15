@@ -14,7 +14,8 @@
     "db:generate": "drizzle-kit generate",
     "mobile:build": "vite build --config vite.mobile.config.ts --configLoader native",
     "mobile:sync": "npm run mobile:build && cap sync android",
-    "android:debug": "npm run mobile:sync && cd android && ./gradlew assembleDebug"
+    "android:debug": "npm run mobile:sync && cd android && ./gradlew assembleDebug",
+    "android:release": "bash scripts/build-release.sh"
   },
   "dependencies": {
     "@capacitor/android": "8.5.0",

@@ -139,3 +139,27 @@ export function parseSalaryPlans(value: unknown): Record<string, SalaryPlan> | n
   }
   return parsed;
 }
+
+export const currencies = [
+  { code: "INR", label: "Indian rupee (₹)" },
+  { code: "USD", label: "US dollar ($)" },
+  { code: "EUR", label: "Euro (€)" },
+  { code: "GBP", label: "British pound (£)" },
+  { code: "AED", label: "UAE dirham (AED)" },
+  { code: "SGD", label: "Singapore dollar (S$)" },
+  { code: "AUD", label: "Australian dollar (A$)" },
+  { code: "CAD", label: "Canadian dollar (CA$)" },
+] as const;
+
+export function parseCurrency(value: unknown) {
+  return typeof value === "string" && currencies.some((item) => item.code === value) ? value : "INR";
+}
+
+export function moneyFormatter(currency: string) {
+  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en", { style: "currency", currency, maximumFractionDigits: 0 });
+}
+
+/** Renames a category everywhere it is stored, so past entries keep their history. */
+export function renameCategoryIn<T extends { category?: string }>(items: T[], from: string, to: string): T[] {
+  return items.map((item) => (item.category === from ? { ...item, category: to } : item));
+}

@@ -1,6 +1,6 @@
-# Pocket Expense
+# Expense Studio
 
-Pocket Expense is a private-first monthly expense tracker with quick entry,
+Expense Studio (formerly Pocket Expense) is a private-first monthly expense tracker with quick entry,
 category views, complete monthly transactions, savings and target tracking,
 reports, backup and restore, dark mode, and offline support.
 
@@ -73,3 +73,9 @@ must use a user-owned release signing key and an Android App Bundle.
 
 The current Android build declares only Android's internet permission. It does
 not request contacts, camera, microphone, location, or broad file access.
+
+## Release build
+
+See `docs/release-checklist.md`. In short: set the three `POCKET_KEY*` variables and run
+`npm run android:release` to get a signed APK and a Play Store bundle. Store listing text and
+the privacy policy are in `docs/`.

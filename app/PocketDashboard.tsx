@@ -2,10 +2,10 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { filterExpenses, otherLabel, summarizeOther } from "./expenseFilters";
+import { ExpenseRange, filterExpenses, otherLabel, summarizeOther } from "./expenseFilters";
 import { buildCsv } from "./csvExport";
 import { Frequency, RecurringSchedule, nextOccurrence, occurrencesThrough, recurringEntryId, validDate } from "./recurrence";
-import { CategoryDefinition, PocketNote, SalaryPlan, bucketForCategory, categoryLimits, parseCustomCategories, parseHiddenCategories, parsePocketNotes, parseSalaryPlans, salaryAllocation, salaryBuckets, starterShares } from "./pocketExtras";
+import { CategoryDefinition, PocketNote, SalaryPlan, bucketForCategory, categoryLimits, parseCustomCategories, parseHiddenCategories, parseCurrency, parsePocketNotes, parseSalaryPlans, currencies, moneyFormatter, renameCategoryIn, salaryAllocation, salaryBuckets, starterShares } from "./pocketExtras";
 import { closingBalance, monthPlan } from "./moneyPlan";
 import { Icon } from "./Icon";
 
@@ -42,6 +42,7 @@ type PocketBackupPlugin = {
 type PocketDataPlugin = {
   readSnapshot(): Promise<{ data: string | null }>;
   writeSnapshot(options: { data: string }): Promise<{ saved: boolean }>;
+  setPrivacyScreen(options: { enabled: boolean }): Promise<void>;
 };
 
 const NativeBackup = registerPlugin<PocketBackupPlugin>("PocketBackup");
@@ -65,6 +66,7 @@ type PocketBackup = {
     hiddenCategories?: string[];
     notes?: PocketNote[];
     salaryPlans?: Record<string, SalaryPlan>;
+    currency?: string;
   };
 };
 
@@ -99,11 +101,6 @@ const appVersion = "1.6.0";
 const defaultOwnerName = "Expense Studio";
 const legacyDefaultOwnerNames = new Set(["rachit", "ratchet"]);
 
-const money = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 0,
-});
 
 const localDateKey = (date = new Date()) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -389,6 +386,7 @@ function parseBackup(value: unknown): PocketBackup["data"] | null {
     hiddenCategories,
     notes,
     salaryPlans,
+    currency: parseCurrency(data.currency),
   };
 }
 
@@ -428,7 +426,7 @@ function backupDateRange(data: PocketBackup["data"]) {
   return dates[0] === dates.at(-1) ? dates[0] : `${dates[0]} to ${dates.at(-1)}`;
 }
 
-function WeeklyTrendChart({ values, theme }: { values: number[]; theme: Theme }) {
+function WeeklyTrendChart({ values, theme, money }: { values: number[]; theme: Theme; money: Intl.NumberFormat }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -530,7 +528,7 @@ function WeeklyTrendChart({ values, theme }: { values: number[]; theme: Theme })
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [theme, values]);
+  }, [money, theme, values]);
 
   return (
     <canvas
@@ -609,6 +607,18 @@ export default function PocketDashboard() {
   const [backupError, setBackupError] = useState(false);
   const [restorePreview, setRestorePreview] = useState<PocketBackup["data"] | null>(null);
   const [lastBackupAt, setLastBackupAt] = useState("");
+  const [currency, setCurrency] = useState("INR");
+  const money = useMemo(() => moneyFormatter(currency), [currency]);
+  const currencySymbol = money.formatToParts(0).find((part) => part.type === "currency")?.value ?? "₹";
+  const [filterFrom, setFilterFrom] = useState("");
+  const [filterTo, setFilterTo] = useState("");
+  const [filterMin, setFilterMin] = useState("");
+  const [filterMax, setFilterMax] = useState("");
+  const [renameTarget, setRenameTarget] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [backTick, setBackTick] = useState(0);
+  const historyPushed = useRef(false);
+  const ignorePop = useRef(false);
   const [salaryLockDraft, setSalaryLockDraft] = useState(true);
   const [salarySavingsDraft, setSalarySavingsDraft] = useState(true);
   const [limitWarning, setLimitWarning] = useState<{ key: string; label: string; limit: number; over: number } | null>(null);
@@ -639,6 +649,47 @@ export default function PocketDashboard() {
     window.addEventListener("keydown", closeTopLayer);
     return () => window.removeEventListener("keydown", closeTopLayer);
   }, [entryMenu, filtersOpen, categoryPickerOpen, repeatPickerOpen, addingExpense, menuOpen]);
+
+  // Android's back button walks the browser history, so every open sheet or inner page owns one history entry.
+  const overlayOpen = menuOpen || filtersOpen || Boolean(entryMenu) || addingExpense || editingName || backupOpen || editingTarget || Boolean(lockSheet) || Boolean(renameTarget);
+  const backTargetExists = overlayOpen || activeView !== "home";
+  useEffect(() => {
+    if (backTargetExists && !historyPushed.current) {
+      window.history.pushState({ expenseStudio: true }, "");
+      historyPushed.current = true;
+    } else if (!backTargetExists && historyPushed.current) {
+      historyPushed.current = false;
+      ignorePop.current = true;
+      window.history.back();
+    }
+  }, [backTargetExists, backTick]);
+
+  useEffect(() => {
+    function goBack() {
+      if (ignorePop.current) { ignorePop.current = false; return; }
+      historyPushed.current = false;
+      if (categoryPickerOpen) setCategoryPickerOpen(false);
+      else if (repeatPickerOpen) setRepeatPickerOpen(false);
+      else if (entryMenu) setEntryMenu(null);
+      else if (filtersOpen) setFiltersOpen(false);
+      else if (renameTarget) setRenameTarget(null);
+      else if (lockSheet) setLockSheet(null);
+      else if (addingExpense) setAddingExpense(false);
+      else if (editingTarget) setEditingTarget(false);
+      else if (backupOpen) setBackupOpen(false);
+      else if (editingName) setEditingName(false);
+      else if (menuOpen) setMenuOpen(false);
+      else if (activeView !== "home") setActiveView("home");
+      setBackTick((tick) => tick + 1);
+    }
+    window.addEventListener("popstate", goBack);
+    return () => window.removeEventListener("popstate", goBack);
+  }, [activeView, addingExpense, backupOpen, categoryPickerOpen, editingName, editingTarget, entryMenu, filtersOpen, lockSheet, menuOpen, renameTarget, repeatPickerOpen]);
+
+  useEffect(() => {
+    // Keeps amounts out of the recent-apps preview and screenshots while the lock is on.
+    if (Capacitor.isNativePlatform()) NativeData.setPrivacyScreen({ enabled: Boolean(lockConfig) }).catch(() => undefined);
+  }, [lockConfig]);
 
   useEffect(() => {
     const hydrate = async () => {
@@ -720,6 +771,7 @@ export default function PocketDashboard() {
           setHiddenCategories(saved.hiddenCategories ?? []);
           setNotes(saved.notes ?? []);
           setSalaryPlans(saved.salaryPlans ?? {});
+          setCurrency(parseCurrency(saved.currency));
         }
       }
       if (localStorage.getItem(setupDoneStorageKey) !== "true") {
@@ -782,7 +834,7 @@ export default function PocketDashboard() {
     if (!hydrated || !theme) return;
     const snapshot: PocketBackup = {
       app: "Expense Studio", version: 6, exportedAt: new Date().toISOString(),
-      data: { expenses, incomes, recurring, targets, openingBalances, savingsTargets, ownerName, targetAlertsEnabled, theme, customCategories, hiddenCategories, notes, salaryPlans },
+      data: { expenses, incomes, recurring, targets, openingBalances, savingsTargets, ownerName, targetAlertsEnabled, theme, customCategories, hiddenCategories, notes, salaryPlans, currency },
     };
     const data = JSON.stringify(snapshot);
     try {
@@ -802,7 +854,7 @@ export default function PocketDashboard() {
         .then(() => setStorageError(""))
         .catch(() => setStorageError("Could not save to Expense Studio's local database. Export a backup before closing the app."));
     }
-  }, [customCategories, databaseReady, expenses, hiddenCategories, hydrated, incomes, notes, openingBalances, ownerName, recurring, salaryPlans, savingsTargets, targetAlertsEnabled, targets, theme]);
+  }, [currency, customCategories, databaseReady, expenses, hiddenCategories, hydrated, incomes, notes, openingBalances, ownerName, recurring, salaryPlans, savingsTargets, targetAlertsEnabled, targets, theme]);
 
   useEffect(() => {
     if (!lockConfig) return;
@@ -848,6 +900,10 @@ export default function PocketDashboard() {
     setLedgerFilter("All");
     setOtherFilter(null);
     setLedgerSearch("");
+    setFilterFrom("");
+    setFilterTo("");
+    setFilterMin("");
+    setFilterMax("");
   }, [selectedMonth]);
 
   const monthExpenses = useMemo(
@@ -1038,8 +1094,16 @@ export default function PocketDashboard() {
   );
 
   const ledgerExpenses = useMemo(
-    () => filterExpenses(monthExpenses, ledgerFilter, otherFilter, ledgerSearch),
-    [ledgerFilter, ledgerSearch, monthExpenses, otherFilter],
+    () => {
+      const range: ExpenseRange = {
+        from: validDate(filterFrom) ? filterFrom : undefined,
+        to: validDate(filterTo) ? filterTo : undefined,
+        min: Number(filterMin) > 0 ? Number(filterMin) : undefined,
+        max: Number(filterMax) > 0 ? Number(filterMax) : undefined,
+      };
+      return filterExpenses(monthExpenses, ledgerFilter, otherFilter, ledgerSearch, range);
+    },
+    [filterFrom, filterMax, filterMin, filterTo, ledgerFilter, ledgerSearch, monthExpenses, otherFilter],
   );
 
   const ledgerTotal = ledgerExpenses.reduce((total, expense) => total + expense.amount, 0);
@@ -1325,6 +1389,7 @@ export default function PocketDashboard() {
         hiddenCategories,
         notes,
         salaryPlans,
+        currency,
       },
     };
     const backupJson = JSON.stringify(backup, null, 2);
@@ -1450,6 +1515,7 @@ export default function PocketDashboard() {
       setHiddenCategories(parsed.hiddenCategories ?? []);
       setNotes(parsed.notes ?? []);
       setSalaryPlans(parsed.salaryPlans ?? {});
+      setCurrency(parseCurrency(parsed.currency));
       setSelectedMonth(monthKey());
       setLedgerFilter("All");
       setRestorePreview(null);
@@ -1533,6 +1599,33 @@ export default function PocketDashboard() {
     setOtherFilter(null);
     setActiveView("transactions");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const activeFilterCount = [ledgerFilter !== "All", Boolean(filterFrom || filterTo), Number(filterMin) > 0 || Number(filterMax) > 0].filter(Boolean).length;
+
+  function clearFilters() {
+    setLedgerFilter("All");
+    setOtherFilter(null);
+    setFilterFrom("");
+    setFilterTo("");
+    setFilterMin("");
+    setFilterMax("");
+  }
+
+  function saveRename(event: FormEvent) {
+    event.preventDefault();
+    if (!renameTarget) return;
+    const name = renameDraft.trim().replace(/\s+/g, " ");
+    if (name === renameTarget) { setRenameTarget(null); return; }
+    if (name.length < 2 || name.length > 24) { setCategoryMessage("Use a name between 2 and 24 characters."); return; }
+    if (categoryCatalog.some((item) => item.name !== renameTarget && item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) { setCategoryMessage("That category already exists."); return; }
+    setCustomCategories((current) => current.map((item) => item.name === renameTarget ? { ...item, name } : item));
+    setExpenses((current) => renameCategoryIn(current, renameTarget, name));
+    setRecurring((current) => renameCategoryIn(current, renameTarget, name));
+    setHiddenCategories((current) => current.map((item) => item === renameTarget ? name : item));
+    if (ledgerFilter === renameTarget) setLedgerFilter(name);
+    setCategoryMessage(`${renameTarget} is now ${name}. Past entries moved with it.`);
+    setRenameTarget(null);
   }
 
   function changeLedgerFilter(filter: LedgerFilter) {
@@ -1969,8 +2062,8 @@ export default function PocketDashboard() {
               <span className="visually-hidden">Search transactions</span>
               <input type="search" value={ledgerSearch} onChange={(event) => setLedgerSearch(event.target.value)} placeholder="Search expenses" />
             </label>
-            <button type="button" className={ledgerFilter === "All" ? "ledger-filter-trigger" : "ledger-filter-trigger is-filtered"} onClick={() => setFiltersOpen(true)} aria-haspopup="dialog">
-              <Icon name="filter" /> {ledgerFilter === "All" ? "Filter" : ledgerFilter}
+            <button type="button" className={activeFilterCount === 0 ? "ledger-filter-trigger" : "ledger-filter-trigger is-filtered"} onClick={() => setFiltersOpen(true)} aria-haspopup="dialog">
+              <Icon name="filter" /> {activeFilterCount === 0 ? "Filter" : activeFilterCount === 1 && ledgerFilter !== "All" ? ledgerFilter : `${activeFilterCount} ${activeFilterCount === 1 ? "filter" : "filters"}`}
             </button>
           </div>
           {ledgerFilter === "Other" && otherBreakdown.length > 0 && (
@@ -2018,7 +2111,8 @@ export default function PocketDashboard() {
               {ledgerExpenses.length > 8 && <button className="back-to-top" type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>Back to top</button>}
             </div>
           ) : (
-            <div className="empty-state"><Icon name="empty" /><strong>No expenses here</strong><p>Try another name or category.</p></div>
+            <div className="empty-state"><Icon name="empty" /><strong>{monthExpenses.length ? "No expenses match" : "No expenses this month"}</strong><p>{monthExpenses.length ? "Change the search or clear the filters." : "Tap + to record the first one."}</p>
+              {activeFilterCount > 0 && <button type="button" className="text-button" onClick={clearFilters}>Clear filters</button>}</div>
           )}
         </section>
       )}
@@ -2139,7 +2233,7 @@ export default function PocketDashboard() {
               <div><h2 id="weekly-chart-title">Weekly trend</h2></div>
               <span>{monthLabel(selectedMonth)}</span>
             </div>
-            <WeeklyTrendChart values={weeklyTotals} theme={activeTheme} />
+            <WeeklyTrendChart values={weeklyTotals} theme={activeTheme} money={money} />
             <div className="line-chart-range" aria-hidden="true">
               <span>Days 1–7</span><span>8–14</span><span>15–21</span><span>22–28</span><span>29–{daysInSelectedMonth}</span>
             </div>
@@ -2157,7 +2251,7 @@ export default function PocketDashboard() {
         <section className="planner-view" aria-labelledby="salary-title">
           <div className="panel planner-intro"><h2 id="salary-title">Plan your salary</h2><p>Divide your take-home pay. Each share becomes this month&apos;s spending limit for the categories listed under it.</p></div>
           <form className="panel salary-form" onSubmit={saveSalaryPlan}>
-            <label className="salary-amount">Monthly take-home salary <input type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={salaryDraft} onChange={(event) => setSalaryDraft(event.target.value)} placeholder="₹ Amount" required /></label>
+            <label className="salary-amount">Monthly take-home salary <input type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={salaryDraft} onChange={(event) => setSalaryDraft(event.target.value)} placeholder={`${currencySymbol} Amount`} required /></label>
             <div className="section-heading"><div><h2>Where it can go</h2></div><span>{Object.values(sharesDraft).reduce((sum, share) => sum + share, 0)}%</span></div>
             <div className="salary-buckets">{salaryBuckets.map(({ key, label }) => <label key={key}><span>{label}<small>{key === "savings" ? "Becomes your savings goal" : availableCategories.filter((item) => bucketForCategory(item.name) === key).map((item) => item.name).join(", ") || "No category yet"}</small></span><span className="salary-share-input"><input type="number" min="0" max="100" step="1" inputMode="numeric" value={sharesDraft[key]} onChange={(event) => setSharesDraft((current) => ({ ...current, [key]: Number(event.target.value) }))} aria-label={`${label} percentage`} />%</span><strong>{Object.values(sharesDraft).reduce((sum, share) => sum + share, 0) === 100 && Number(salaryDraft) > 0 ? money.format(salaryAllocation({ salary: Number(salaryDraft), shares: sharesDraft })[key]) : "—"}</strong></label>)}</div>
             <p className="planner-hint">Adjust the percentages to fit your costs. They must add up to 100%.</p>
@@ -2172,7 +2266,7 @@ export default function PocketDashboard() {
             {salaryMessage && <p className="form-message" role="status">{salaryMessage}</p>}
             <button className="primary-button" type="submit">Save plan for {monthLabel(selectedMonth)}</button>
           </form>
-          <section className="panel split-estimate" aria-labelledby="split-title"><h2 id="split-title">Split a bill</h2><p>Estimate an equal share before you record your own expense. This does not track other people or settle balances.</p><div><label>Total bill<input type="number" min="0" step="0.01" inputMode="decimal" value={splitAmount} onChange={(event) => setSplitAmount(event.target.value)} placeholder="₹ 0" /></label><label>People<input type="number" min="2" max="100" step="1" inputMode="numeric" value={splitPeople} onChange={(event) => setSplitPeople(event.target.value)} /></label></div><strong>{Number(splitAmount) > 0 && Number(splitPeople) >= 2 ? `${money.format(Number(splitAmount) / Number(splitPeople))} each` : "Enter a bill to calculate"}</strong></section>
+          <section className="panel split-estimate" aria-labelledby="split-title"><h2 id="split-title">Split a bill</h2><p>Estimate an equal share before you record your own expense. This does not track other people or settle balances.</p><div><label>Total bill<input type="number" min="0" step="0.01" inputMode="decimal" value={splitAmount} onChange={(event) => setSplitAmount(event.target.value)} placeholder={`${currencySymbol} 0`} /></label><label>People<input type="number" min="2" max="100" step="1" inputMode="numeric" value={splitPeople} onChange={(event) => setSplitPeople(event.target.value)} /></label></div><strong>{Number(splitAmount) > 0 && Number(splitPeople) >= 2 ? `${money.format(Number(splitAmount) / Number(splitPeople))} each` : "Enter a bill to calculate"}</strong></section>
         </section>
       )}
 
@@ -2188,7 +2282,7 @@ export default function PocketDashboard() {
             <h3>Permissions</h3>
             <p>Notifications, only if you turn on the spending alert. The app is allowed network access by Android, but it does not use it to send or fetch your data.</p>
             <h3>App lock</h3>
-            <p>If you set a PIN, only a scrambled form of it is stored. A forgotten PIN cannot be recovered: you would need to clear the app&apos;s data in Android settings and restore a backup file.</p>
+            <p>If you set a PIN, only a scrambled form of it is stored. While the lock is on, the app is hidden in the recent-apps view and screenshots are blocked. A forgotten PIN cannot be recovered: you would need to clear the app&apos;s data in Android settings and restore a backup file.</p>
             <h3>Deleting your data</h3>
             <p>This removes everything from this phone, including the automatic copies. Backup files you saved elsewhere are yours to delete.</p>
             <button className="secondary-button destructive-button" type="button" onClick={deleteAllData}>Delete all data on this phone</button>
@@ -2218,6 +2312,7 @@ export default function PocketDashboard() {
                 <button type="button" className={activeTheme === "light" ? "active" : ""} onClick={() => setTheme("light")}>Light</button>
                 <button type="button" className={activeTheme === "dark" ? "active" : ""} onClick={() => setTheme("dark")}>Dark</button>
               </div>
+              <label className="settings-select"><span>Currency</span><select value={currency} onChange={(event) => setCurrency(event.target.value)}>{currencies.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
             </article>
 
             <article className="panel settings-card settings-card-wide category-manager" id="manage-categories">
@@ -2225,7 +2320,7 @@ export default function PocketDashboard() {
               <p>Add a category or hide one you do not use. Existing transactions stay unchanged.</p>
               <form className="category-create-form" onSubmit={saveCategory}><input value={categoryNameDraft} onChange={(event) => setCategoryNameDraft(event.target.value)} placeholder="Category name" aria-label="New category name" maxLength={24} required /><select value={categoryEmojiDraft} onChange={(event) => setCategoryEmojiDraft(event.target.value)} aria-label="Category emoji"><option>🏷️</option><option>🍜</option><option>🏠</option><option>📚</option><option>🎁</option><option>🐾</option><option>💼</option><option>💊</option><option>☕</option><option>🎮</option></select><input type="color" value={categoryColorDraft} onChange={(event) => setCategoryColorDraft(event.target.value)} aria-label="Category colour" /><button type="submit">Add</button></form>
               {categoryMessage && <p className="form-message" role="status">{categoryMessage}</p>}
-              <div className="category-manage-list">{categoryCatalog.map((item) => <div key={item.name}><span aria-hidden="true">{item.icon}</span><strong>{item.name}</strong><button type="button" onClick={() => toggleCategoryVisibility(item.name)}>{hiddenCategories.includes(item.name) ? "Show" : "Hide"}</button>{customCategories.some((candidate) => candidate.name === item.name) && <button type="button" onClick={() => removeCustomCategory(item.name)} aria-label={`Remove ${item.name} category`}>Remove</button>}</div>)}</div>
+              <div className="category-manage-list">{categoryCatalog.map((item) => <div key={item.name}><span aria-hidden="true">{item.icon}</span><strong>{item.name}</strong><button type="button" onClick={() => toggleCategoryVisibility(item.name)}>{hiddenCategories.includes(item.name) ? "Show" : "Hide"}</button>{customCategories.some((candidate) => candidate.name === item.name) && <button type="button" onClick={() => { setRenameDraft(item.name); setCategoryMessage(""); setRenameTarget(item.name); }} aria-label={`Rename ${item.name} category`}>Rename</button>}{customCategories.some((candidate) => candidate.name === item.name) && <button type="button" onClick={() => removeCustomCategory(item.name)} aria-label={`Remove ${item.name} category`}>Remove</button>}</div>)}</div>
             </article>
 
             <article className="panel settings-card settings-card-wide"><div className="settings-card-heading"><span className="settings-card-icon"><Icon name="calculator" /></span><div><h2>Salary and bill tools</h2></div></div><button className="settings-action" type="button" onClick={() => changeView("salary")}>Open salary planner <Icon name="chevronRight" /></button></article>
@@ -2298,6 +2393,17 @@ export default function PocketDashboard() {
       {filtersOpen && <div className="choice-backdrop" role="presentation" onMouseDown={() => setFiltersOpen(false)}>
         <section className="choice-sheet" role="dialog" aria-modal="true" aria-labelledby="filter-title" onMouseDown={(event) => event.stopPropagation()}>
           <div className="choice-heading"><div><h2 id="filter-title">Filter expenses</h2></div><button type="button" onClick={() => setFiltersOpen(false)} aria-label="Close filters"><Icon name="close" /></button></div>
+          <div className="filter-ranges">
+            <label><span>From</span><input type="date" value={filterFrom} min={`${selectedMonth}-01`} max={`${selectedMonth}-31`} onChange={(event) => setFilterFrom(event.target.value)} /></label>
+            <label><span>To</span><input type="date" value={filterTo} min={`${selectedMonth}-01`} max={`${selectedMonth}-31`} onChange={(event) => setFilterTo(event.target.value)} /></label>
+            <label><span>Amount from</span><input type="number" min="0" inputMode="decimal" placeholder={`${currencySymbol} 0`} value={filterMin} onChange={(event) => setFilterMin(event.target.value)} /></label>
+            <label><span>Amount up to</span><input type="number" min="0" inputMode="decimal" placeholder="Any" value={filterMax} onChange={(event) => setFilterMax(event.target.value)} /></label>
+          </div>
+          <div className="filter-actions">
+            <button type="button" className="secondary-button" onClick={clearFilters} disabled={activeFilterCount === 0}>Clear filters</button>
+            <button type="button" className="primary-button" onClick={() => setFiltersOpen(false)}>Show {ledgerExpenses.length} {ledgerExpenses.length === 1 ? "expense" : "expenses"}</button>
+          </div>
+          <h3 className="filter-subheading">Category</h3>
           <div className="choice-list" role="radiogroup" aria-label="Expense category">
             {(["All", ...categoryCatalog.map((item) => item.name)] as LedgerFilter[]).map((filter) => <button key={filter} type="button" role="radio" aria-checked={ledgerFilter === filter} className={ledgerFilter === filter ? "selected" : ""} onClick={() => { changeLedgerFilter(filter); setFiltersOpen(false); }}><span>{filter === "All" ? "All expenses" : filter}</span><span aria-hidden="true" className="choice-indicator" /></button>)}
           </div>
@@ -2348,7 +2454,7 @@ export default function PocketDashboard() {
             <label className="expense-amount-field">
               <span>Amount</span>
               <div className="amount-wrap modal-amount-wrap">
-                <span>{"\u20b9"}</span>
+                <span>{currencySymbol}</span>
                 <input autoFocus value={amount} onChange={(event) => setAmount(event.target.value)} type="number" min="1" step="1" inputMode="decimal" placeholder="0" aria-label={`${entryType} amount`} required />
               </div>
             </label>
@@ -2474,14 +2580,28 @@ export default function PocketDashboard() {
         <div className="modal-backdrop" role="presentation">
           <form className="target-modal setup-modal" onSubmit={finishSetup} role="dialog" aria-modal="true" aria-labelledby="setup-title">
             <h2 id="setup-title">Set up Expense Studio</h2>
-            <p className="modal-description">Three optional answers and you are ready. Everything stays on this phone and can be changed later.</p>
+            <p className="modal-description">A few optional answers and you are ready. Everything stays on this phone and can be changed later.</p>
             <label className="plan-field"><span>Your name</span><div className="name-input"><input value={nameDraft} onChange={(event) => setNameDraft(event.target.value)} type="text" maxLength={24} autoComplete="given-name" placeholder="Optional" /></div></label>
-            <label className="plan-field"><span>Money you have right now</span><div className="target-input"><span>₹</span><input value={setupBalance} onChange={(event) => { setSetupBalance(event.target.value); setPlanError(""); }} type="number" min="0" inputMode="decimal" placeholder="0" /></div></label>
-            <label className="plan-field"><span>What you want to save this month</span><div className="target-input"><span>₹</span><input value={setupSavings} onChange={(event) => { setSetupSavings(event.target.value); setPlanError(""); }} type="number" min="0" inputMode="decimal" placeholder="0" /></div></label>
+            <label className="plan-field settings-select"><span>Currency</span><select value={currency} onChange={(event) => setCurrency(event.target.value)}>{currencies.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
+            <label className="plan-field"><span>Money you have right now</span><div className="target-input"><span>{currencySymbol}</span><input value={setupBalance} onChange={(event) => { setSetupBalance(event.target.value); setPlanError(""); }} type="number" min="0" inputMode="decimal" placeholder="0" /></div></label>
+            <label className="plan-field"><span>What you want to save this month</span><div className="target-input"><span>{currencySymbol}</span><input value={setupSavings} onChange={(event) => { setSetupSavings(event.target.value); setPlanError(""); }} type="number" min="0" inputMode="decimal" placeholder="0" /></div></label>
             {Number(setupBalance) > Number(setupSavings) && Number(setupSavings) > 0 && <div className="plan-calculation"><span>Spending limit this month</span><strong>{money.format(Number(setupBalance) - Number(setupSavings))}</strong></div>}
             {planError && <p className="plan-error" role="alert">{planError}</p>}
             <button className="primary-button" type="submit">Start tracking</button>
             <button className="secondary-button" type="button" onClick={closeSetup}>Skip for now</button>
+          </form>
+        </div>
+      )}
+
+      {renameTarget && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setRenameTarget(null)}>
+          <form className="target-modal" onSubmit={saveRename} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="rename-title">
+            <button className="modal-close" type="button" onClick={() => setRenameTarget(null)} aria-label="Close"><Icon name="close" /></button>
+            <h2 id="rename-title">Rename {renameTarget}</h2>
+            <p className="modal-description">Every past expense and repeating entry in this category moves to the new name.</p>
+            <div className="name-input"><input autoFocus value={renameDraft} onChange={(event) => { setRenameDraft(event.target.value); setCategoryMessage(""); }} type="text" maxLength={24} aria-label="New category name" required /></div>
+            {categoryMessage && <p className="plan-error" role="alert">{categoryMessage}</p>}
+            <button className="primary-button" type="submit">Rename</button>
           </form>
         </div>
       )}
@@ -2514,12 +2634,12 @@ export default function PocketDashboard() {
             <p className="modal-description">Enter what you have and what you want to keep. Your spending limit is worked out from the two.</p>
             <label className="plan-field">
               <span>Money you have at the start of the month</span>
-              <div className="target-input"><span>₹</span><input autoFocus value={balanceDraft} onChange={(event) => { setBalanceDraft(event.target.value); setPlanError(""); }} type="number" min="1" inputMode="decimal" required /></div>
+              <div className="target-input"><span>{currencySymbol}</span><input autoFocus value={balanceDraft} onChange={(event) => { setBalanceDraft(event.target.value); setPlanError(""); }} type="number" min="1" inputMode="decimal" required /></div>
               {!hasOpeningBalance && carryOver > 0 && <small>{money.format(carryOver)} was left at the end of {monthLabel(previousMonth)}.</small>}
             </label>
             <label className="plan-field">
               <span>Savings goal for this month</span>
-              <div className="target-input"><span>₹</span><input value={savingsTargetDraft} onChange={(event) => { setSavingsTargetDraft(event.target.value); setPlanError(""); }} type="number" min="0" inputMode="decimal" placeholder="0" /></div>
+              <div className="target-input"><span>{currencySymbol}</span><input value={savingsTargetDraft} onChange={(event) => { setSavingsTargetDraft(event.target.value); setPlanError(""); }} type="number" min="0" inputMode="decimal" placeholder="0" /></div>
             </label>
             {Number(balanceDraft) > 0 && !(Number(savingsTargetDraft) > 0) && draftSavingsRecommendation.amount > 0 && (
               <div className="plan-recommendation">
@@ -2540,7 +2660,7 @@ export default function PocketDashboard() {
             ) : (
               <label className="plan-field">
                 <span>Spending target for this month</span>
-                <div className="target-input"><span>₹</span><input value={targetDraft} onChange={(event) => { setTargetDraft(event.target.value); setPlanError(""); }} type="number" min="1" inputMode="decimal" /></div>
+                <div className="target-input"><span>{currencySymbol}</span><input value={targetDraft} onChange={(event) => { setTargetDraft(event.target.value); setPlanError(""); }} type="number" min="1" inputMode="decimal" /></div>
                 <small>Only needed when you have no savings goal.</small>
               </label>
             )}
