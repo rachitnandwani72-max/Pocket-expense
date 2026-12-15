@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "expense-studio-mobile",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--config", "vite.mobile.config.ts", "--configLoader", "native", "--port", "5199", "--strictPort"],
+      "port": 5199
+    }
+  ]
+}

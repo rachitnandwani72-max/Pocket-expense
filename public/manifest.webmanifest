@@ -1,14 +1,14 @@
 {
-  "name": "Pocket — Personal Expense Tracker",
-  "short_name": "Pocket",
-  "description": "A private, offline-ready personal expense dashboard.",
+  "name": "Expense Studio — Track spending and plan savings",
+  "short_name": "Expense Studio",
+  "description": "A private, offline-ready space to plan, track, and understand your money.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "background_color": "#0c1020",
-  "theme_color": "#5669d8",
+  "background_color": "#f4f6fa",
+  "theme_color": "#0f172a",
   "icons": [
     {
       "src": "/app-icon-192.png",

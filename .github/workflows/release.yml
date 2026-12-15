@@ -1,0 +1,81 @@
+name: Signed release build
+
+# Runs when a version tag such as v1.6.0 is pushed, or by hand from the Actions page.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build signed APK and Play bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check the signing secrets exist
+        env:
+          KEYSTORE: ${{ secrets.POCKET_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.POCKET_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.POCKET_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ] || [ -z "$ALIAS" ]; then
+            echo "::error::Add POCKET_KEYSTORE_BASE64, POCKET_KEYSTORE_PASSWORD and POCKET_KEY_ALIAS under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check code quality
+        run: npm run lint
+
+      - name: Run application tests
+        run: npm test
+
+      - name: Build signed APK and bundle
+        env:
+          POCKET_KEYSTORE_BASE64: ${{ secrets.POCKET_KEYSTORE_BASE64 }}
+          POCKET_KEYSTORE_PASSWORD: ${{ secrets.POCKET_KEYSTORE_PASSWORD }}
+          POCKET_KEY_ALIAS: ${{ secrets.POCKET_KEY_ALIAS }}
+        run: |
+          export POCKET_KEYSTORE_FILE="$RUNNER_TEMP/release-key.jks"
+          echo "$POCKET_KEYSTORE_BASE64" | base64 --decode > "$POCKET_KEYSTORE_FILE"
+          export POCKET_OUTPUT_DIR="$GITHUB_WORKSPACE/release-output"
+          bash scripts/build-release.sh
+          rm -f "$POCKET_KEYSTORE_FILE"
+
+      - name: Upload APK and bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: expense-studio-release
+          path: release-output/
+          retention-days: 30
+          if-no-files-found: error
