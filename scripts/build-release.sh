@@ -18,7 +18,7 @@ out="${POCKET_OUTPUT_DIR:-../../outputs}"
 mkdir -p "$out"
 
 npm run mobile:sync
-(cd android && ./gradlew --no-daemon assembleRelease bundleRelease)
+(cd android && bash ./gradlew --no-daemon assembleRelease bundleRelease)
 
 cp android/app/build/outputs/apk/release/app-release.apk "$out/Expense-Studio-$version.apk"
 cp android/app/build/outputs/bundle/release/app-release.aab "$out/Expense-Studio-$version.aab"
