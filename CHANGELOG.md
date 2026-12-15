@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.6.0 (not yet built as an APK)
+## 1.6.1
+
+- New look: light grey canvas, white cards, dark navy text and summary cards, one blue accent; matching dark theme.
+- Income and savings greens darkened to pass contrast. Logo, chart, status bar and splash follow the new colours.
+
+## 1.6.0
 
 - Spending limit is worked out as money available minus the savings goal, and rises when income is recorded.
 - Salary planner shares become category limits, with an optional lock that asks before an expense goes over.

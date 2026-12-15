@@ -97,7 +97,7 @@ const setupDoneStorageKey = "pocket-setup-done";
 const appLockStorageKey = "pocket-app-lock-v1";
 const autoBackupPrefix = "pocket-auto-backup-";
 const autoBackupsKept = 7;
-const appVersion = "1.6.0";
+const appVersion = "1.6.1";
 const defaultOwnerName = "Expense Studio";
 const legacyDefaultOwnerNames = new Set(["rachit", "ratchet"]);
 
