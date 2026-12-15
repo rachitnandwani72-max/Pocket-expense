@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2
+
+- The plus on the add button is centred again; it sat to the left on every page.
+
 ## 1.6.1
 
 - New look: light grey canvas, white cards, dark navy text and summary cards, one blue accent; matching dark theme.

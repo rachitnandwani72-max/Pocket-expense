@@ -190,7 +190,7 @@ test("Expense Studio branding keeps Pocket and Rupelle backups and the Android a
   assert.match(manifest, /"short_name": "Expense Studio"/);
   assert.match(label, /<string name="app_name">Expense Studio<\/string>/);
   assert.match(gradle, /applicationId "com\.rachit\.pocket"/);
-  assert.match(gradle, /versionCode 10/);
+  assert.match(gradle, /versionCode 11/);
 });
 
 test("migrates legacy phone data and supports offline launches", async () => {
