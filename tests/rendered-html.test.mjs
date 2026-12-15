@@ -32,7 +32,7 @@ test("opens category spend in a dedicated transactions tab", async () => {
   const css = await readFile(new URL("app/globals.css", root), "utf8");
 
   assert.match(dashboard, /id="monthly-expenses"/);
-  assert.match(dashboard, /Monthly history/);
+  assert.match(dashboard, /all-expenses-title/);
   assert.match(dashboard, /ledger-filter-trigger/);
   assert.match(dashboard, /transaction-more/);
   assert.match(dashboard, /Expense Studio menu/);
@@ -61,9 +61,9 @@ test("records income and includes it in the available monthly balance", async ()
   const css = await readFile(new URL("app/globals.css", root), "utf8");
 
   assert.match(dashboard, /type Income/);
-  assert.match(dashboard, /Record money in or out/);
+  assert.match(dashboard, /Add expense or income/);
   assert.match(dashboard, /incomeReceived/);
-  assert.match(dashboard, /const totalAvailable = openingBalance \+ incomeReceived/);
+  assert.match(dashboard, /const totalAvailable = plan\.totalAvailable/);
   assert.match(dashboard, /Income received/);
   assert.match(dashboard, /setDate\(selectedMonth === monthKey\(\) \? today\(\) : `\$\{selectedMonth\}-01`\)/);
   assert.match(css, /\.entry-type-toggle/);
@@ -87,7 +87,7 @@ test("includes personal headings and professional reports", async () => {
   assert.match(dashboard, /createLinearGradient/);
   assert.match(dashboard, /Spent &amp; saved/);
   assert.match(dashboard, /balance-circle/);
-  assert.match(dashboard, /Suggested starting point/);
+  assert.match(dashboard, /Suggested savings goal/);
   assert.match(css, /\.balance-circle/);
   assert.match(css, /\.category-column-chart/);
   assert.match(css, /\.weekly-line-chart/);
@@ -98,7 +98,7 @@ test("summarizes completed months and records savings-goal achievement", async (
   const css = await readFile(new URL("app/globals.css", root), "utf8");
 
   assert.match(dashboard, /selectedMonth < monthKey\(\)/);
-  assert.match(dashboard, /Completed month/);
+  assert.match(dashboard, /month-end-summary-title/);
   assert.match(dashboard, /Goal achieved/);
   assert.match(dashboard, /Goal not achieved/);
   assert.match(dashboard, /Starting balance/);
@@ -111,12 +111,12 @@ test("summarizes completed months and records savings-goal achievement", async (
 test("supports a monthly target and target-reached notifications", async () => {
   const dashboard = await readFile(new URL("app/PocketDashboard.tsx", root), "utf8");
 
-  assert.match(dashboard, /Set monthly money plan/);
-  assert.match(dashboard, /Total available at month start/);
+  assert.match(dashboard, /Plan for \{monthLabel\(selectedMonth\)\}/);
+  assert.match(dashboard, /Money you have at the start of the month/);
   assert.match(dashboard, /Spending target for this month/);
   assert.match(dashboard, /pocket-opening-balances-v1/);
   assert.match(dashboard, /pocket-monthly-plan-v1-migrated/);
-  assert.match(dashboard, /Monthly target reached/);
+  assert.match(dashboard, /Spending limit reached/);
   assert.match(dashboard, /Notification\.requestPermission/);
   assert.match(dashboard, /registration\.showNotification/);
   assert.match(dashboard, /pocket-target-notified-/);
@@ -166,7 +166,7 @@ test("exposes the calmer navigation, notes, planning and safe-area controls", as
   assert.match(css, /\.target-balance-layout \{[^}]*padding-inline-end: 14px/);
   assert.match(dashboard, /activeView === "categories"/);
   assert.match(dashboard, /My notes/);
-  assert.match(dashboard, /onClick=\{\(\) => changeView\("categories"\)\}>Category spend <span>›<\/span><\/button>\s*<button type="button" onClick=\{\(\) => changeView\("notes"\)\}>Notes/);
+  assert.match(dashboard, /onClick=\{\(\) => changeView\("categories"\)\}>Category spend <Icon name="chevronRight" \/><\/button>\s*<button type="button" onClick=\{\(\) => changeView\("notes"\)\}>Notes/);
   const homeView = dashboard.slice(dashboard.indexOf('{activeView === "home" && ('), dashboard.indexOf('{activeView === "notes" && ('));
   assert.doesNotMatch(homeView, /pocket-notes|legacy-add-panel/);
   assert.match(dashboard, /activeView === "notes" && \(/);
@@ -190,7 +190,7 @@ test("Expense Studio branding keeps Pocket and Rupelle backups and the Android a
   assert.match(manifest, /"short_name": "Expense Studio"/);
   assert.match(label, /<string name="app_name">Expense Studio<\/string>/);
   assert.match(gradle, /applicationId "com\.rachit\.pocket"/);
-  assert.match(gradle, /versionCode 8/);
+  assert.match(gradle, /versionCode 9/);
 });
 
 test("migrates legacy phone data and supports offline launches", async () => {

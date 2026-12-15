@@ -1,7 +1,13 @@
 export type CategoryDefinition = { name: string; icon: string; color: string };
 export type PocketNote = { id: string; text: string; createdAt: string };
 export type SalaryBucket = "rent" | "food" | "health" | "travel" | "bills" | "flexible" | "savings";
-export type SalaryPlan = { salary: number; shares: Record<SalaryBucket, number> };
+export type SalaryPlan = {
+  salary: number;
+  shares: Record<SalaryBucket, number>;
+  /** Ask before recording an expense that takes a category group over its share. On unless set to false. */
+  lockLimits?: boolean;
+};
+export type SpendingBucket = Exclude<SalaryBucket, "savings">;
 
 export const salaryBuckets: { key: SalaryBucket; label: string }[] = [
   { key: "rent", label: "Rent & housing" },
@@ -30,6 +36,48 @@ export function salaryAllocation(plan: SalaryPlan) {
     .slice(0, remainder)
     .forEach((item) => { item.amount += 1; });
   return Object.fromEntries(portions.map((item) => [item.key, item.amount])) as Record<SalaryBucket, number>;
+}
+
+// Which expense categories count against each salary share. Anything unlisted is "Other spending".
+const bucketCategoryNames: Record<Exclude<SpendingBucket, "flexible">, string[]> = {
+  rent: ["rent", "housing", "rent & housing", "home"],
+  food: ["food", "groceries"],
+  health: ["health", "medical"],
+  travel: ["travel", "petrol", "fuel"],
+  bills: ["bills", "recharge"],
+};
+
+export function bucketForCategory(category: string): SpendingBucket {
+  const name = category.trim().toLocaleLowerCase();
+  for (const [bucket, names] of Object.entries(bucketCategoryNames)) {
+    if (names.includes(name)) return bucket as SpendingBucket;
+  }
+  return "flexible";
+}
+
+export type BucketLimit = {
+  key: SpendingBucket;
+  label: string;
+  limit: number;
+  spent: number;
+  left: number;
+  categories: string[];
+};
+
+/** Each salary share as a spending limit, with what the month's expenses have used so far. */
+export function categoryLimits(plan: SalaryPlan, expenses: { amount: number; category: string }[], categoryNames: string[]): BucketLimit[] {
+  const allocation = salaryAllocation(plan);
+  return salaryBuckets
+    .filter((bucket): bucket is { key: SpendingBucket; label: string } => bucket.key !== "savings")
+    .map(({ key, label }) => {
+      const spent = expenses
+        .filter((expense) => bucketForCategory(expense.category) === key)
+        .reduce((sum, expense) => sum + expense.amount, 0);
+      return {
+        key, label, limit: allocation[key], spent, left: allocation[key] - spent,
+        categories: categoryNames.filter((name) => bucketForCategory(name) === key),
+      };
+    });
 }
 
 export function parseCustomCategories(value: unknown): CategoryDefinition[] | null {
@@ -86,7 +134,8 @@ export function parseSalaryPlans(value: unknown): Record<string, SalaryPlan> | n
       shares[key] = value;
     }
     if (Math.abs(Object.values(shares).reduce((sum, value) => sum + value, 0) - 100) > .001) return null;
-    parsed[month] = { salary: plan.salary, shares };
+    if (plan.lockLimits !== undefined && typeof plan.lockLimits !== "boolean") return null;
+    parsed[month] = { salary: plan.salary, shares, ...(plan.lockLimits === false ? { lockLimits: false } : {}) };
   }
   return parsed;
 }

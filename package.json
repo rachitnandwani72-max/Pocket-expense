@@ -1,6 +1,6 @@
 {
   "name": "pocket-expense",
-  "version": "0.1.0",
+  "version": "1.6.0",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
@@ -10,11 +10,11 @@
     "build": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
     "test": "npm run build && node --test tests/*.test.mjs",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern .vinext --ignore-pattern android --ignore-pattern mobile-dist --ignore-pattern .npm-cache",
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next --ignore-pattern .vinext --ignore-pattern android --ignore-pattern mobile-dist --ignore-pattern .npm-cache --ignore-pattern work",
     "db:generate": "drizzle-kit generate",
     "mobile:build": "vite build --config vite.mobile.config.ts --configLoader native",
     "mobile:sync": "npm run mobile:build && cap sync android",
-    "android:debug": "npm run mobile:sync && cd android && gradlew.bat assembleDebug"
+    "android:debug": "npm run mobile:sync && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "8.5.0",
