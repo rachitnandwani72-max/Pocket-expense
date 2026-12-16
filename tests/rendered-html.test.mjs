@@ -42,7 +42,7 @@ test("opens category spend in a dedicated transactions tab", async () => {
   assert.match(dashboard, /selectCategory\(item\.name\)/);
   assert.match(dashboard, /setActiveView\("transactions"\)/);
   assert.match(dashboard, /Home<\/small>/);
-  assert.match(dashboard, /Transactions<\/small>/);
+  assert.match(dashboard, /Entries<\/small>/);
   assert.match(dashboard, /Reports<\/small>/);
   assert.doesNotMatch(dashboard, /Recent expenses|recentLimit|ledgerOpen|View all/);
   assert.match(css, /\.expense-groups/);
@@ -79,12 +79,10 @@ test("includes personal headings and professional reports", async () => {
   assert.match(dashboard, /No login is created/);
   assert.match(dashboard, /Your money/);
   assert.doesNotMatch(dashboard, /Private on this phone/);
-  assert.match(dashboard, /By category/);
-  assert.match(dashboard, /Weekly trend/);
-  assert.match(dashboard, /category-column-chart/);
+  assert.match(dashboard, /Where it went/);
+  assert.match(dashboard, /Spending by week/);
+  assert.match(dashboard, /week-bars/);
   assert.match(dashboard, /weeklyTotals/);
-  assert.match(dashboard, /WeeklyTrendChart/);
-  assert.match(dashboard, /createLinearGradient/);
   assert.match(dashboard, /Spent &amp; saved/);
   assert.match(dashboard, /balance-circle/);
   assert.match(dashboard, /Suggested savings goal/);
@@ -120,8 +118,8 @@ test("supports a monthly target and target-reached notifications", async () => {
   assert.match(dashboard, /Notification\.requestPermission/);
   assert.match(dashboard, /registration\.showNotification/);
   assert.match(dashboard, /pocket-target-notified-/);
-  assert.match(dashboard, /target-progress-ring/);
-  assert.match(dashboard, /transactions-target-ring/);
+  assert.match(dashboard, /money-card bank-card/);
+  assert.match(dashboard, /money-card ledger-card/);
   assert.doesNotMatch(dashboard, /spending target cannot be higher than your starting balance/i);
   assert.doesNotMatch(dashboard, /target and savings goal cannot be more than your starting balance/i);
   assert.doesNotMatch(dashboard, /max=\{balanceDraft/);
@@ -139,7 +137,7 @@ test("exports and safely restores a complete local backup", async () => {
   assert.match(dashboard, /parseBackup/);
   assert.match(dashboard, /openingBalances/);
   assert.match(dashboard, /pocket-incomes-v1/);
-  assert.match(dashboard, /version: 6/);
+  assert.match(dashboard, /version: 7/);
   assert.match(dashboard, /incomes/);
   assert.match(dashboard, /expense-studio-backup-\$\{today\(\)\}\.json/);
   assert.match(dashboard, /Capacitor\.isNativePlatform\(\)/);
@@ -160,7 +158,7 @@ test("exposes the calmer navigation, notes, planning and safe-area controls", as
   assert.match(dashboard, /Account &amp; settings/);
   const bottomNavigation = dashboard.match(/<nav className="bottom-nav professional-nav"[\s\S]*?<\/nav>/)?.[0] ?? "";
   assert.match(bottomNavigation, /<small>Home<\/small>/);
-  assert.match(bottomNavigation, /<small>Transactions<\/small>/);
+  assert.match(bottomNavigation, /<small>Entries<\/small>/);
   assert.match(bottomNavigation, /<small>Reports<\/small>/);
   assert.doesNotMatch(bottomNavigation, /<small>Account<\/small>/);
   assert.match(css, /\.target-balance-layout \{[^}]*padding-inline-end: 14px/);
@@ -170,8 +168,8 @@ test("exposes the calmer navigation, notes, planning and safe-area controls", as
   const homeView = dashboard.slice(dashboard.indexOf('{activeView === "home" && ('), dashboard.indexOf('{activeView === "notes" && ('));
   assert.doesNotMatch(homeView, /pocket-notes|legacy-add-panel/);
   assert.match(dashboard, /activeView === "notes" && \(/);
-  assert.match(dashboard, /Plan your salary/);
-  assert.match(dashboard, /Split a bill/);
+  assert.match(dashboard, /Monthly take-home salary/);
+  assert.match(dashboard, /Trips &amp; splits|Trips & splits/);
   assert.match(dashboard, /Expense categories/);
   assert.match(css, /pocket-native body::before/);
   assert.match(css, /add-expense-modal \.modal-close/);
@@ -190,7 +188,7 @@ test("Expense Studio branding keeps Pocket and Rupelle backups and the Android a
   assert.match(manifest, /"short_name": "Expense Studio"/);
   assert.match(label, /<string name="app_name">Expense Studio<\/string>/);
   assert.match(gradle, /applicationId "com\.rachit\.pocket"/);
-  assert.match(gradle, /versionCode 11/);
+  assert.match(gradle, /versionCode 14/);
 });
 
 test("migrates legacy phone data and supports offline launches", async () => {
