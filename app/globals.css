@@ -3501,3 +3501,29 @@ body, .app-shell { background: var(--paper); }
 .expense-date-heading { border: 0 !important; margin: 0; } .expense-group { margin: 0 !important; } .expense-groups { gap: 0 !important; }
 .card-figure-empty { color: rgba(255, 255, 255, .45); }
 .salary-form .add-salary-button { margin-top: 16px; }
+
+/* Menu on every page, compact drawer, calmer Home */
+.page-head.page-head-menu { justify-content: flex-start; gap: 12px; }
+.page-head.page-head-menu h1 { flex: 1 1 auto; min-width: 0; font-size: 26px; }
+.page-head .menu-trigger { flex: none; }
+.page-head-inner h1 { font-size: 22px; }
+.drawer-backdrop { overscroll-behavior: contain; touch-action: none; }
+.app-drawer { max-width: min(76vw, 286px); width: 286px; padding: calc(max(14px, env(safe-area-inset-top)) + 10px) 18px 16px; overscroll-behavior: contain; touch-action: pan-y; }
+.drawer-heading { gap: 10px; padding-bottom: 8px; }
+.drawer-heading .drawer-monogram { height: 36px; width: 36px; flex: 0 0 36px; border-radius: 10px; }
+.drawer-heading strong { font-size: 16px; }
+.drawer-heading small { font-size: 12px; }
+.drawer-heading button { height: 40px; width: 40px; }
+.drawer-links button, .drawer-bottom button { min-height: 46px; font-size: 15px; border-bottom: 0; }
+.app-drawer > p { margin: 14px 0 2px; }
+.drawer-bottom { gap: 6px; padding-top: 8px; }
+.drawer-bottom small { padding-bottom: 4px; }
+.home-limits .limit-list { gap: 14px; }
+.goal-row { align-items: center; background: var(--paper, #fff); border: 1px solid var(--line); border-radius: 18px; color: var(--ink); display: flex; gap: 14px; padding: 14px 16px; text-align: left; width: 100%; }
+.goal-row .goal-row-body { display: grid; flex: 1 1 auto; gap: 8px; min-width: 0; }
+.goal-row .goal-row-top { align-items: baseline; display: flex; justify-content: space-between; gap: 12px; }
+.goal-row .goal-row-top strong { font-size: 15px; font-weight: 500; }
+.goal-row .goal-row-top span { font-size: 15px; white-space: nowrap; }
+.goal-row .goal-row-top small, .goal-row .goal-row-note { color: var(--muted); font-size: 13px; }
+.goal-row-short .goal-row-note { color: var(--danger, #dc2626); }
+.drawer-heading small { white-space: nowrap; } .drawer-heading > div { min-width: 0; flex: 1 1 auto; } .app-drawer { max-width: min(80vw, 300px); width: 300px; }

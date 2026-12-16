@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, ReactNode, useState } from "react";
 import { DatePickerSheet } from "./DatePickerSheet";
 import { CategoryIcon, Icon } from "./Icon";
 import type { CategoryDefinition } from "./pocketExtras";
@@ -28,8 +28,9 @@ function Avatar({ name, index, size = 32 }: { name: string; index: number; size?
 
 type ExpenseDraft = { id: string | null; title: string; amount: string; paidBy: number; mode: SplitMode; values: string[]; date: string; category: string };
 
-export function TripsScreen({ trips, setTrips, detailId, setDetailId, sheet, setSheet, money, today, categories, ownerName, onTripExpense, onTripRemoved, share }: {
+export function TripsScreen({ trips, setTrips, detailId, setDetailId, sheet, setSheet, money, today, categories, ownerName, onTripExpense, onTripRemoved, share, menuButton }: {
   trips: Trip[];
+  menuButton?: ReactNode;
   setTrips: (update: (current: Trip[]) => Trip[]) => void;
   detailId: string | null;
   setDetailId: (id: string | null) => void;
@@ -316,7 +317,7 @@ export function TripsScreen({ trips, setTrips, detailId, setDetailId, sheet, set
   const past = trips.filter((item) => item.endDate < today).sort((a, b) => b.endDate.localeCompare(a.endDate));
   return (
     <section className="trips-view" aria-label="Trips">
-      <header className="page-head"><h1>Trips</h1><button type="button" className="tint-button" onClick={openNewTrip}><Icon name="plus" />New trip</button></header>
+      <header className="page-head page-head-menu">{menuButton}<h1>Trips</h1><button type="button" className="tint-button" onClick={openNewTrip}><Icon name="plus" />New trip</button></header>
       {current.map((item) => {
         const { net, share: shareOf } = tripBalances(item);
         const total = tripTotal(item);

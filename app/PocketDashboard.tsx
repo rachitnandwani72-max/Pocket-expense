@@ -102,7 +102,7 @@ const setupDoneStorageKey = "pocket-setup-done";
 const appLockStorageKey = "pocket-app-lock-v1";
 const autoBackupPrefix = "pocket-auto-backup-";
 const autoBackupsKept = 7;
-const appVersion = "1.7.1";
+const appVersion = "1.7.2";
 const defaultOwnerName = "Expense Studio";
 const legacyDefaultOwnerNames = new Set(["rachit", "ratchet"]);
 
@@ -544,6 +544,15 @@ export default function PocketDashboard() {
   const [autoBackups, setAutoBackups] = useState<string[]>([]);
   const backupFileRef = useRef<HTMLInputElement>(null);
   const pendingSnapshotWrite = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const { body, documentElement } = document;
+    const previous = [body.style.overflow, documentElement.style.overflow];
+    body.style.overflow = "hidden";
+    documentElement.style.overflow = "hidden";
+    return () => { body.style.overflow = previous[0]; documentElement.style.overflow = previous[1]; };
+  }, [menuOpen]);
 
   useEffect(() => {
     function closeTopLayer(event: KeyboardEvent) {
@@ -1796,11 +1805,13 @@ export default function PocketDashboard() {
     );
   }
 
+  const menuButton = <button className="ib menu-trigger" type="button" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="pocket-menu"><Icon name="menuShort" /></button>;
+
   return (
     <main className="app-shell">
       {activeView === "home" ? (
         <header className="topbar topbar-home">
-          <button className="ib menu-trigger" type="button" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="pocket-menu"><Icon name="menuShort" /></button>
+          {menuButton}
           <h1 className="visually-hidden">{activeTitle}</h1>
           <div className="month-switch" aria-label="Choose month">
             <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
@@ -1810,17 +1821,18 @@ export default function PocketDashboard() {
           <button type="button" className="avatar-button" onClick={() => changeView("account")} aria-label="Account and settings">{(ownerName === defaultOwnerName ? "You" : ownerName).trim().charAt(0).toLocaleUpperCase()}</button>
         </header>
       ) : activeView === "transactions" || activeView === "reports" ? (
-        <header className="topbar page-head">
+        <header className="topbar page-head page-head-menu">
+          {menuButton}
           <h1>{activeTitle}</h1>
           <div className="month-switch month-switch-small" aria-label="Choose month">
             <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
-            <span>{monthLabel(selectedMonth)}</span>
+            <span title={monthLabel(selectedMonth)}>{monthLabel(selectedMonth).replace(/ \d{4}$/, "")}</span>
             <button type="button" onClick={() => changeMonth(1)} aria-label="Next month"><Icon name="chevronRight" /></button>
           </div>
         </header>
       ) : activeView === "trips" ? null : (
         <header className="topbar page-head page-head-inner">
-          <button className="ib" type="button" onClick={() => changeView("home")} aria-label="Back to home"><Icon name="chevronLeft" /></button>
+          {menuButton}
           <h1>{activeTitle}</h1>
           {(activeView === "salary" || activeView === "categories") && <div className="month-switch month-switch-small" aria-label="Choose month">
             <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
@@ -1920,10 +1932,10 @@ export default function PocketDashboard() {
               <section className="plain-section home-limits" aria-labelledby="limits-title">
                 <div className="section-row">
                   <h2 id="limits-title">Category limits</h2>
-                  <button type="button" className="text-link" onClick={() => changeView("salary")}>{limitsLocked ? <><Icon name="lock" /> Locked</> : "See all"}</button>
+                  <button type="button" className="text-link" onClick={() => changeView("salary")}>{limitsLocked && <Icon name="lock" />}{bucketLimits.length > 3 ? `See all ${bucketLimits.length}` : "See all"}</button>
                 </div>
                 <ul className="limit-list">
-                  {bucketLimits.map((item) => {
+                  {[...bucketLimits].sort((a, b) => (b.limit > 0 ? b.spent / b.limit : b.spent > 0 ? 9 : 0) - (a.limit > 0 ? a.spent / a.limit : a.spent > 0 ? 9 : 0)).slice(0, 3).map((item) => {
                     const used = item.limit > 0 ? Math.min((item.spent / item.limit) * 100, 100) : item.spent > 0 ? 100 : 0;
                     return (
                       <li key={item.key} className={item.left < 0 ? "limit-row limit-row-over" : "limit-row"}>
@@ -1943,35 +1955,17 @@ export default function PocketDashboard() {
               </section>
             )}
 
-            <section className={hasSavingsTarget && !savingsGoalProtected ? "savings-goal-card savings-goal-card-warning" : "savings-goal-card"} aria-labelledby="savings-goal-title">
-              <div className="savings-goal-heading">
-                <span className="savings-goal-icon"><Icon name="target" /></span>
-                <div>
-                  <span className="stat-label">{hasSavingsTarget ? "Savings goal" : "Suggested savings goal"}</span>
-                  <strong id="savings-goal-title">{hasSavingsTarget ? money.format(savingsTarget) : savingsRecommendation.amount > 0 ? money.format(savingsRecommendation.amount) : "No safe amount yet"}</strong>
-                </div>
-              </div>
-              {hasSavingsTarget ? (
-                <>
-                  <div className="savings-goal-stats">
-                    <span><small>Saved now</small><strong>{money.format(saved)}</strong></span>
-                    <span><small>{savingsGoalProtected ? "Left to spend" : "Goal shortfall"}</small><strong>{money.format(savingsGoalProtected ? safeToSpend : Math.abs(savingsGoalDifference))}</strong></span>
-                  </div>
-                  <div className="savings-goal-track" role="progressbar" aria-label="Current savings compared with savings goal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(savingsProgress)}>
-                    <span style={{ width: `${savingsProgress}%` }} />
-                  </div>
-                  <p>{savingsGoalProtected ? "Your spending limit already sets this amount aside." : `You are ${money.format(Math.abs(savingsGoalDifference))} short. Income you record this month closes the gap.`}</p>
-                </>
-              ) : (
-                <>
-                  <p>{savingsRecommendation.reason}</p>
-                  <div className="savings-recommendation-actions">
-                    {savingsRecommendation.amount > 0 && <button type="button" onClick={openRecommendedSavingsGoal}>Use recommendation</button>}
-                    <button type="button" onClick={openTarget}>Set another goal</button>
-                  </div>
-                </>
-              )}
-            </section>
+            <button type="button" className={hasSavingsTarget && !savingsGoalProtected ? "goal-row goal-row-short" : "goal-row"} onClick={hasSavingsTarget || savingsRecommendation.amount <= 0 ? openTarget : openRecommendedSavingsGoal}>
+              <span className="cat-tile" aria-hidden="true"><Icon name="target" /></span>
+              <span className="goal-row-body">
+                <span className="goal-row-top">
+                  <strong>{hasSavingsTarget ? "Savings goal" : "Set a savings goal"}</strong>
+                  <span>{hasSavingsTarget ? <>{money.format(Math.min(Math.max(saved, 0), savingsTarget))} <small>of {money.format(savingsTarget)}</small></> : savingsRecommendation.amount > 0 ? <small>Try {money.format(savingsRecommendation.amount)}</small> : null}</span>
+                </span>
+                {hasSavingsTarget && <span className="limit-track" aria-hidden="true"><span style={{ width: `${savingsProgress}%` }} /></span>}
+                <small className="goal-row-note">{hasSavingsTarget ? savingsGoalProtected ? "On track. Your limit keeps this aside." : `${money.format(Math.abs(savingsGoalDifference))} short this month` : "Tap to choose an amount"}</small>
+              </span>
+            </button>
 
 
           </div>
@@ -2320,6 +2314,7 @@ export default function PocketDashboard() {
           onTripExpense={syncTripExpense}
           onTripRemoved={removeTripLinks}
           share={(text) => { void shareText(text); }}
+          menuButton={menuButton}
         />
       )}
 
