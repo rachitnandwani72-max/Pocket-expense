@@ -3499,3 +3499,5 @@ body, .app-shell { background: var(--paper); }
 .category-tiles { gap: 4px; }
 .category-tiles .category-tile-pick > span .icon { color: inherit; height: 20px; width: 20px; }
 .expense-date-heading { border: 0 !important; margin: 0; } .expense-group { margin: 0 !important; } .expense-groups { gap: 0 !important; }
+.card-figure-empty { color: rgba(255, 255, 255, .45); }
+.salary-form .add-salary-button { margin-top: 16px; }

@@ -468,6 +468,7 @@ export default function PocketDashboard() {
   const categoryColorDraft = "#6999bb";
   const [categoryMessage, setCategoryMessage] = useState("");
   const [salaryDraft, setSalaryDraft] = useState("");
+  const [salaryFieldOpen, setSalaryFieldOpen] = useState(false);
   const [sharesDraft, setSharesDraft] = useState<SalaryPlan["shares"]>(starterShares);
   const [salaryMessage, setSalaryMessage] = useState("");
   const [investTipHidden, setInvestTipHidden] = useState(false);
@@ -2253,14 +2254,16 @@ export default function PocketDashboard() {
           <article className="money-card planner-card">
             <span className="money-card-ring" aria-hidden="true" />
             <h2 id="salary-title" className="card-label">Monthly salary</h2>
-            <strong className="card-figure">{money.format(salaryValue)}</strong>
+            <strong className={salaryValue ? "card-figure" : "card-figure card-figure-empty"}>{money.format(salaryValue)}</strong>
             <div className="share-bar" aria-hidden="true">{groups.map((group) => group.share > 0 && <span key={group.label} style={{ width: `${group.share}%`, background: group.color }} />)}</div>
             <div className="card-stats card-stats-four">
               {groups.map((group) => <span key={group.label}><small>{group.label} {group.share}%</small><strong className={group.label === "Invest" ? "positive" : ""}>{salaryValue ? money.format(Math.round(salaryValue * group.share / 100)) : "—"}</strong></span>)}
             </div>
           </article>
           <form className="salary-form plain-form" onSubmit={saveSalaryPlan}>
-            <label className="field"><span>Monthly take-home salary</span><input type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={salaryDraft} onChange={(event) => { setSalaryDraft(event.target.value); setInvestTipHidden(false); }} placeholder={`${currencySymbol} Amount`} required /></label>
+            {salaryValue > 0 || salaryFieldOpen
+              ? <label className="field"><span>Monthly take-home salary</span><input type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={salaryDraft} autoFocus={salaryFieldOpen && !salaryValue} onChange={(event) => { setSalaryDraft(event.target.value); setInvestTipHidden(false); }} placeholder={`${currencySymbol} Amount`} required /></label>
+              : <button type="button" className="dashed-button add-salary-button" onClick={() => setSalaryFieldOpen(true)}><Icon name="plus" />Add salary</button>}
             {salaryValue > 0 && !investTipHidden && sharesDraft.invest !== suggestion && (
               <aside className="invest-tip">
                 <Icon name="trend" />
