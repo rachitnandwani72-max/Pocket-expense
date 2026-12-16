@@ -5,12 +5,12 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { ExpenseRange, filterExpenses, otherLabel, summarizeOther } from "./expenseFilters";
 import { buildCsv } from "./csvExport";
 import { Frequency, RecurringSchedule, nextOccurrence, occurrencesThrough, recurringEntryId, validDate } from "./recurrence";
-import { CategoryDefinition, PocketNote, SalaryPlan, investBands, suggestedInvestPercent, withInvestShare, bucketForCategory, categoryLimits, parseCustomCategories, parseHiddenCategories, parseCurrency, parsePocketNotes, parseSalaryPlans, currencies, moneyFormatter, renameCategoryIn, salaryAllocation, salaryBuckets, starterShares } from "./pocketExtras";
+import { CategoryDefinition, PocketNote, SalaryBucket, SalaryPlan, investBands, suggestedInvestPercent, withInvestShare, bucketForCategory, categoryLimits, parseCustomCategories, parseHiddenCategories, parseCurrency, parsePocketNotes, parseSalaryPlans, currencies, moneyFormatter, renameCategoryIn, salaryAllocation, salaryBuckets, starterShares } from "./pocketExtras";
 import { closingBalance, monthPlan } from "./moneyPlan";
-import { Icon } from "./Icon";
+import { CategoryIcon, Icon, type IconName } from "./Icon";
 import { DatePickerSheet } from "./DatePickerSheet";
 import { TripSheet, TripsScreen } from "./TripsScreen";
-import { Trip, TripExpense, expenseShares, linkedExpenseId, parseTrips } from "./trips";
+import { Trip, TripExpense, expenseShares, linkedExpenseId, parseTrips, tripBalances } from "./trips";
 
 type Category = string;
 
@@ -119,6 +119,11 @@ function shiftMonth(value: string, delta: number) {
   const [year, month] = value.split("-").map(Number);
   return monthKey(new Date(year, month - 1 + delta, 1));
 }
+
+const bucketIcon: Record<SalaryBucket, IconName> = {
+  rent: "catRent", food: "catFood", health: "catHealth", travel: "catTravel", bills: "catBills",
+  flexible: "catShopping", invest: "catInvest", savings: "target",
+};
 
 function monthLabel(value: string) {
   const [year, month] = value.split("-").map(Number);
@@ -433,119 +438,6 @@ function backupDateRange(data: PocketBackup["data"]) {
   return dates[0] === dates.at(-1) ? dates[0] : `${dates[0]} to ${dates.at(-1)}`;
 }
 
-function WeeklyTrendChart({ values, theme, money }: { values: number[]; theme: Theme; money: Intl.NumberFormat }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const draw = () => {
-      const width = Math.max(canvas.clientWidth, 280);
-      const height = 230;
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
-
-      const chart = { top: 29, right: 14, bottom: 33, left: 14 };
-      const plotWidth = width - chart.left - chart.right;
-      const plotHeight = height - chart.top - chart.bottom;
-      const maximum = Math.max(...values, 1);
-      const points = values.map((value, index) => ({
-        x: chart.left + (plotWidth / Math.max(values.length - 1, 1)) * index,
-        y: chart.top + plotHeight - (value / maximum) * plotHeight,
-      }));
-
-      context.strokeStyle = theme === "dark" ? "rgba(255,255,255,.08)" : "rgba(23,27,47,.09)";
-      context.lineWidth = 1;
-      context.setLineDash([3, 5]);
-      for (let line = 0; line <= 4; line += 1) {
-        const y = chart.top + (plotHeight / 4) * line;
-        context.beginPath();
-        context.moveTo(chart.left, y);
-        context.lineTo(width - chart.right, y);
-        context.stroke();
-      }
-      points.forEach((point) => {
-        context.beginPath();
-        context.moveTo(point.x, chart.top);
-        context.lineTo(point.x, height - chart.bottom);
-        context.stroke();
-      });
-      context.setLineDash([]);
-
-      const tracePath = () => {
-        context.beginPath();
-        context.moveTo(points[0].x, points[0].y);
-        for (let index = 1; index < points.length; index += 1) {
-          const previous = points[index - 1];
-          const point = points[index];
-          const middle = (previous.x + point.x) / 2;
-          context.bezierCurveTo(middle, previous.y, middle, point.y, point.x, point.y);
-        }
-      };
-
-      tracePath();
-      context.lineTo(points.at(-1)!.x, height - chart.bottom);
-      context.lineTo(points[0].x, height - chart.bottom);
-      context.closePath();
-      const area = context.createLinearGradient(0, chart.top, 0, height - chart.bottom);
-      area.addColorStop(0, "rgba(59,130,246,.30)");
-      area.addColorStop(.45, "rgba(59,130,246,.12)");
-      area.addColorStop(1, "rgba(59,130,246,0)");
-      context.fillStyle = area;
-      context.fill();
-
-      tracePath();
-      const line = context.createLinearGradient(chart.left, 0, width - chart.right, 0);
-      line.addColorStop(0, theme === "dark" ? "#4f8ff7" : "#1d4ed8");
-      line.addColorStop(.52, theme === "dark" ? "#6ea8fe" : "#2563eb");
-      line.addColorStop(1, theme === "dark" ? "#7cc0ff" : "#60a5fa");
-      context.strokeStyle = line;
-      context.lineWidth = 3;
-      context.lineCap = "round";
-      context.lineJoin = "round";
-      context.shadowColor = "rgba(81,43,53,.18)";
-      context.shadowBlur = 10;
-      context.stroke();
-      context.shadowBlur = 0;
-
-      const textColor = theme === "dark" ? "#a3b0c6" : "#55627a";
-      context.fillStyle = textColor;
-      context.font = "400 11px Outfit, system-ui, sans-serif";
-      context.textAlign = "center";
-      points.forEach((point, index) => {
-        context.beginPath();
-        context.fillStyle = index === points.length - 1 ? (theme === "dark" ? "#7cc0ff" : "#60a5fa") : theme === "dark" ? "#6ea8fe" : "#2563eb";
-        context.arc(point.x, point.y, 4, 0, Math.PI * 2);
-        context.fill();
-        context.fillStyle = textColor;
-        context.fillText(`W${index + 1}`, point.x, height - 10);
-        if (values[index] > 0) {
-          context.fillText(money.format(values[index]), point.x, Math.max(point.y - 11, 11));
-        }
-      });
-    };
-
-    draw();
-    const observer = new ResizeObserver(draw);
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, [money, theme, values]);
-
-  return (
-    <canvas
-      className="weekly-line-chart"
-      ref={canvasRef}
-      role="img"
-      aria-label={`Weekly spending: ${values.map((value, index) => `week ${index + 1} ${money.format(value)}`).join(", ")}`}
-    />
-  );
-}
 
 export default function PocketDashboard() {
   useEffect(() => {
@@ -572,8 +464,8 @@ export default function PocketDashboard() {
   const [noteDraft, setNoteDraft] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [categoryNameDraft, setCategoryNameDraft] = useState("");
-  const [categoryEmojiDraft, setCategoryEmojiDraft] = useState("🏷️");
-  const [categoryColorDraft, setCategoryColorDraft] = useState("#6999bb");
+  const categoryEmojiDraft = "🏷️";
+  const categoryColorDraft = "#6999bb";
   const [categoryMessage, setCategoryMessage] = useState("");
   const [salaryDraft, setSalaryDraft] = useState("");
   const [sharesDraft, setSharesDraft] = useState<SalaryPlan["shares"]>(starterShares);
@@ -602,6 +494,8 @@ export default function PocketDashboard() {
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>("All");
   const [otherFilter, setOtherFilter] = useState<string | null>(null);
   const [ledgerSearch, setLedgerSearch] = useState("");
+  const [amountNudge, setAmountNudge] = useState(false);
+  const [ledgerKind, setLedgerKind] = useState<"all" | "expenses" | "income">("all");
   const [activeView, setActiveView] = useState<AppView>("home");
   const [menuOpen, setMenuOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -963,7 +857,6 @@ export default function PocketDashboard() {
   const targetFromSavings = plan.limitSource === "savings";
   const targetDifference = plan.limitLeft;
   const rawTargetProgress = plan.limitUsedPercent;
-  const targetProgress = Math.min(rawTargetProgress, 100);
   const targetReached = plan.limitReached;
   const savingsGoalDifference = hasSavingsTarget ? saved - savingsTarget : 0;
   const savingsGoalProtected = plan.savingsGoalMet;
@@ -1154,7 +1047,7 @@ export default function PocketDashboard() {
   function addEntry(event: FormEvent) {
     event.preventDefault();
     const parsedAmount = Number(amount);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) { setAmountNudge(true); return; }
 
     const entryDate = date || today();
     if (entryType === "expense") {
@@ -1875,9 +1768,6 @@ export default function PocketDashboard() {
   const entryLimit = addingExpense && entryType === "expense"
     ? bucketLimitFor(category, date || today(), Number(amount) > 0 ? Number(amount) : 0, editingEntry?.type === "expense" ? editingEntry.id : undefined)
     : null;
-  const ownerHeading = ownerName.toLowerCase() === defaultOwnerName.toLowerCase()
-    ? defaultOwnerName
-    : `${ownerName}'s`;
   const activeTitle = activeView === "home"
     ? ownerName === defaultOwnerName ? "Your money" : `${ownerName}'s money`
     : activeView === "transactions"
@@ -1907,17 +1797,37 @@ export default function PocketDashboard() {
 
   return (
     <main className="app-shell">
-      <header className="topbar">
-        <button className="menu-trigger" type="button" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="pocket-menu">
-          <Icon name="menu" />
-        </button>
-        <div className="brand-lockup">
-          <span className="brand-mark" aria-hidden="true" />
-          <div>
-            <h1>{activeTitle}</h1>
+      {activeView === "home" ? (
+        <header className="topbar topbar-home">
+          <button className="ib menu-trigger" type="button" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="pocket-menu"><Icon name="menuShort" /></button>
+          <h1 className="visually-hidden">{activeTitle}</h1>
+          <div className="month-switch" aria-label="Choose month">
+            <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
+            <strong>{monthLabel(selectedMonth)}</strong>
+            <button type="button" onClick={() => changeMonth(1)} aria-label="Next month"><Icon name="chevronRight" /></button>
           </div>
-        </div>
-      </header>
+          <button type="button" className="avatar-button" onClick={() => changeView("account")} aria-label="Account and settings">{(ownerName === defaultOwnerName ? "You" : ownerName).trim().charAt(0).toLocaleUpperCase()}</button>
+        </header>
+      ) : activeView === "transactions" || activeView === "reports" ? (
+        <header className="topbar page-head">
+          <h1>{activeTitle}</h1>
+          <div className="month-switch month-switch-small" aria-label="Choose month">
+            <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
+            <span>{monthLabel(selectedMonth)}</span>
+            <button type="button" onClick={() => changeMonth(1)} aria-label="Next month"><Icon name="chevronRight" /></button>
+          </div>
+        </header>
+      ) : activeView === "trips" ? null : (
+        <header className="topbar page-head page-head-inner">
+          <button className="ib" type="button" onClick={() => changeView("home")} aria-label="Back to home"><Icon name="chevronLeft" /></button>
+          <h1>{activeTitle}</h1>
+          {(activeView === "salary" || activeView === "categories") && <div className="month-switch month-switch-small" aria-label="Choose month">
+            <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
+            <span>{monthLabel(selectedMonth).replace(/ \d{4}$/, "")}</span>
+            <button type="button" onClick={() => changeMonth(1)} aria-label="Next month"><Icon name="chevronRight" /></button>
+          </div>}
+        </header>
+      )}
 
       {menuOpen && <div className="drawer-backdrop" onMouseDown={() => setMenuOpen(false)} role="presentation">
         <nav id="pocket-menu" className="app-drawer" role="dialog" aria-modal="true" aria-label="Expense Studio menu" onMouseDown={(event) => event.stopPropagation()}>
@@ -1940,47 +1850,55 @@ export default function PocketDashboard() {
         </nav>
       </div>}
 
-      {activeView !== "account" && activeView !== "privacy" && activeView !== "trips" && <section className="month-nav" aria-label="Choose month">
-        <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
-        <strong>{monthLabel(selectedMonth)}</strong>
-        <button type="button" onClick={() => changeMonth(1)} aria-label="Next month"><Icon name="chevronRight" /></button>
-      </section>}
-
       {activeView === "home" && (
         <div className="home-view">
           <div className="home-primary">
-          <section className={targetReached ? "money-card bank-card bank-card-over" : "money-card bank-card"} aria-labelledby="target-card-title">
+          <button type="button" className={targetReached ? "money-card bank-card bank-card-over" : "money-card bank-card"} onClick={openTarget} aria-labelledby="target-card-title" aria-describedby="target-card-hint">
             <span className="money-card-ring" aria-hidden="true" />
-            <span className="bank-card-glow" aria-hidden="true" />
-            <div className="bank-card-top">
+            <span className="money-card-orb" aria-hidden="true" />
+            <span className="bank-card-top">
               <span className="bank-brand"><span className="bank-logo" aria-hidden="true" />Expense Studio</span>
               <span className="bank-contactless" aria-hidden="true"><Icon name="contactless" /></span>
-            </div>
-            <span className="bank-chip" aria-hidden="true" />
-            <span id="target-card-title" className="card-label">{hasTarget ? (targetDifference < 0 ? "Over your spending limit" : "Left to spend") : hasAvailableBalance ? "Available this month" : "No plan for this month yet"}</span>
-            <strong className="card-figure card-figure-xl">{hasTarget ? money.format(Math.abs(targetDifference)) : hasAvailableBalance ? money.format(totalAvailable) : money.format(spent)}</strong>
-            {hasTarget && <div className="card-track" role="progressbar" aria-label="Spending limit used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(targetProgress)}><span style={{ width: `${targetProgress}%` }} /></div>}
-            <div className="bank-card-foot">
+            </span>
+            <span className="bank-card-mid">
+              <span className="bank-chip" aria-hidden="true" />
+              <span>
+                <span id="target-card-title" className="card-label">{hasTarget ? (targetDifference < 0 ? "Over your limit" : "Left to spend") : hasAvailableBalance ? "Available this month" : "Spent this month"}</span>
+                <strong className="card-figure card-figure-xl">{hasTarget ? money.format(Math.abs(targetDifference)) : hasAvailableBalance ? money.format(totalAvailable) : money.format(spent)}</strong>
+              </span>
+            </span>
+            <span className="bank-card-foot">
               <span><small>Card holder</small><strong>{ownerName === defaultOwnerName ? "You" : ownerName}</strong></span>
-              <span><small>{targetFromSavings ? "Spending limit" : "Monthly limit"}</small><strong>{hasTarget ? money.format(target) : "Not set"}</strong></span>
+              <span><small>Monthly limit</small><strong>{hasTarget ? money.format(target) : "Not set"}</strong></span>
               <span><small>Resets</small><strong>{`${String(daysInSelectedMonth).padStart(2, "0")}/${selectedMonth.slice(5, 7)}`}</strong></span>
-            </div>
-            <button className="card-edit" type="button" onClick={openTarget}>{hasOpeningBalance ? "Edit plan" : carryOver > 0 ? "Carry over" : "Set plan"}</button>
-          </section>
-          <p className="card-caption">{targetFromSavings
-            ? `Spend up to ${money.format(target)} to keep ${money.format(savingsTarget)} saved.`
-            : hasTarget ? `${Math.round(rawTargetProgress)}% of your spending target used.`
-            : carryOver > 0 ? `${money.format(carryOver)} left from ${monthLabel(previousMonth)}. Tap Carry over to use it.` : "Set a plan to see how much you can spend."}
-            {incomeReceived > 0 && hasOpeningBalance ? ` ${money.format(openingBalance)} at start + ${money.format(incomeReceived)} income.` : ""}</p>
-          <div className="target-inline-metrics" aria-label="Monthly plan figures">
-            <span><small>Spent</small><strong>{money.format(spent)}</strong></span>
-            <span><small>{balanceExceeded ? "Over balance" : "Balance"}</small><strong>{hasAvailableBalance ? money.format(Math.abs(balanceDifference)) : "Not set"}</strong></span>
-            <span><small>Income</small><strong className={incomeReceived > 0 ? "positive" : ""}>{incomeReceived > 0 ? `+${money.format(incomeReceived)}` : money.format(0)}</strong></span>
-          </div>
+            </span>
+            <span id="target-card-hint" className="visually-hidden">Tap to {hasOpeningBalance ? "edit" : "set"} this month&apos;s plan</span>
+          </button>
+          {(!hasTarget || (carryOver > 0 && !hasOpeningBalance)) && <p className="card-caption">{carryOver > 0 && !hasOpeningBalance ? `${money.format(carryOver)} is left from ${monthLabel(previousMonth)}. Tap the card to carry it over.` : "Tap the card to set this month's plan and spending limit."}</p>}
+          {(() => {
+            const leftPart = hasTarget ? Math.max(targetDifference, 0) : hasAvailableBalance ? Math.max(balanceDifference, 0) : 0;
+            const savedPart = hasSavingsTarget ? savingsTarget : 0;
+            const whole = spent + leftPart + savedPart;
+            const parts = [
+              { key: "spent", value: spent, className: "split-spent" },
+              { key: "left", value: leftPart, className: "split-left" },
+              { key: "saved", value: savedPart, className: "split-saved" },
+            ];
+            return (
+              <div className="home-split" aria-label="Monthly plan figures">
+                <div className="home-split-bar" aria-hidden="true">{whole > 0 ? parts.map((part) => part.value > 0 && <span key={part.key} className={part.className} style={{ width: `${(part.value / whole) * 100}%` }} />) : <span className="split-empty" style={{ width: "100%" }} />}</div>
+                <div className="home-split-figures">
+                  <span><small>Spent</small><strong>{money.format(spent)}</strong></span>
+                  <span><small>{hasTarget && targetDifference < 0 ? "Over" : "Left"}</small><strong>{hasTarget ? money.format(Math.abs(targetDifference)) : hasAvailableBalance ? money.format(Math.abs(balanceDifference)) : "Not set"}</strong></span>
+                  <span><small>Saved</small><strong>{hasSavingsTarget ? money.format(savingsTarget) : hasAvailableBalance ? money.format(saved) : "Not set"}</strong></span>
+                </div>
+              </div>
+            );
+          })()}
           {activeTrip && (
             <button type="button" className="trip-banner" onClick={() => { setTripDetailId(activeTrip.id); changeView("trips"); }}>
-              <span className="row-tile" aria-hidden="true"><Icon name="trip" /></span>
-              <span className="row-copy"><strong>{activeTrip.name}</strong><small>{money.format(activeTrip.expenses.reduce((total, item) => total + item.amount, 0))} spent · {activeTrip.members.length === 1 ? "personal trip" : `${activeTrip.members.length} people`}</small></span>
+              <span className="row-tile" aria-hidden="true"><Icon name="navTrips" /></span>
+              <span className="row-copy"><strong>{activeTrip.name}</strong><small>{money.format(activeTrip.expenses.reduce((total, item) => total + item.amount, 0))} spent{(() => { const back = tripBalances(activeTrip).net[0]; return activeTrip.members.length === 1 ? ", personal trip" : back > 0 ? `, you get back ${money.format(back)}` : back < 0 ? `, you owe ${money.format(-back)}` : `, ${activeTrip.members.length} people`; })()}</small></span>
               <Icon name="chevronRight" />
             </button>
           )}
@@ -1996,6 +1914,33 @@ export default function PocketDashboard() {
               <button type="button" onClick={openTarget}>Adjust</button>
             </aside>
           )}
+
+            {bucketLimits.length > 0 && (
+              <section className="plain-section home-limits" aria-labelledby="limits-title">
+                <div className="section-row">
+                  <h2 id="limits-title">Category limits</h2>
+                  <button type="button" className="text-link" onClick={() => changeView("salary")}>{limitsLocked ? <><Icon name="lock" /> Locked</> : "See all"}</button>
+                </div>
+                <ul className="limit-list">
+                  {bucketLimits.map((item) => {
+                    const used = item.limit > 0 ? Math.min((item.spent / item.limit) * 100, 100) : item.spent > 0 ? 100 : 0;
+                    return (
+                      <li key={item.key} className={item.left < 0 ? "limit-row limit-row-over" : "limit-row"}>
+                        <span className="cat-tile" aria-hidden="true"><Icon name={bucketIcon[item.key]} /></span>
+                        <div className="limit-row-body">
+                          <div className="limit-row-top">
+                            <strong>{item.label}</strong>
+                            <span>{money.format(item.spent)} <small>of {money.format(item.limit)}</small></span>
+                          </div>
+                          <div className={used >= 100 ? "limit-track limit-track-over" : used >= 75 ? "limit-track limit-track-near" : "limit-track"} role="progressbar" aria-label={`${item.label} limit used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}><span style={{ width: `${used}%` }} /></div>
+                          {item.left < 0 && <small className="limit-over-note">{money.format(-item.left)} over</small>}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
 
             <section className={hasSavingsTarget && !savingsGoalProtected ? "savings-goal-card savings-goal-card-warning" : "savings-goal-card"} aria-labelledby="savings-goal-title">
               <div className="savings-goal-heading">
@@ -2027,29 +1972,6 @@ export default function PocketDashboard() {
               )}
             </section>
 
-            {bucketLimits.length > 0 && (
-              <section className="panel limits-card" aria-labelledby="limits-title">
-                <div className="section-heading">
-                  <h2 id="limits-title">Category limits</h2>
-                  <button type="button" className="text-button" onClick={() => changeView("salary")}>{limitsLocked ? <><Icon name="lock" /> Locked</> : "Edit"}</button>
-                </div>
-                <ul className="limit-list">
-                  {bucketLimits.map((item) => {
-                    const used = item.limit > 0 ? Math.min((item.spent / item.limit) * 100, 100) : item.spent > 0 ? 100 : 0;
-                    return (
-                      <li key={item.key} className={item.left < 0 ? "limit-row limit-row-over" : "limit-row"}>
-                        <div className="limit-row-top">
-                          <strong>{item.label}</strong>
-                          <span>{item.left < 0 ? `${money.format(-item.left)} over` : `${money.format(item.left)} left`}</span>
-                        </div>
-                        <div className="limit-track" role="progressbar" aria-label={`${item.label} limit used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)}><span style={{ width: `${used}%` }} /></div>
-                        <small>{money.format(item.spent)} of {money.format(item.limit)}{item.categories.length ? ` · ${item.categories.join(", ")}` : ""}</small>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
 
           </div>
 
@@ -2077,7 +1999,7 @@ export default function PocketDashboard() {
               {categoryTotals.map((item) => (
                 <button className="category-tile" key={item.name} type="button" onClick={() => selectCategory(item.name)} aria-label={`View ${item.name} transactions`}>
                   <span className="category-tile-top">
-                    <span className="category-icon" style={{ background: `${item.color}22`, color: item.color }} aria-hidden="true">{item.icon}</span>
+                    <span className="category-icon cat-tile" aria-hidden="true"><CategoryIcon name={item.name} /></span>
                     <span className="row-chevron"><Icon name="chevronRight" /></span>
                   </span>
                   <strong>{item.name}</strong>
@@ -2095,19 +2017,37 @@ export default function PocketDashboard() {
         <section className="panel transactions-view" id="monthly-expenses" aria-labelledby="all-expenses-title">
           <article className="money-card ledger-card" aria-label={`${monthLabel(selectedMonth)} spending overview`}>
             <span className="money-card-ring" aria-hidden="true" />
-            <div className="bank-card-top"><span className="card-label">Money out, {monthLabel(selectedMonth)}</span><span className="bank-brand bank-brand-small"><span className="bank-logo" aria-hidden="true" />Expense Studio</span></div>
+            <span className="money-card-orb" aria-hidden="true" />
+            <div className="bank-card-top"><span className="card-label">Money out, {monthLabel(selectedMonth).replace(/ \d{4}$/, "")}</span><span className="bank-brand bank-brand-small"><span className="bank-logo" aria-hidden="true" />Expense Studio</span></div>
             <strong className="card-figure">{money.format(spent)}</strong>
-            <span className="card-label">{hasTarget ? (spent > target ? `${money.format(spent - target)} over your spending limit` : `${money.format(target - spent)} left to spend`) : "No spending limit set"}</span>
-            <div className="card-stats">
+            <div className="card-stats card-stats-spread">
               <span><small>Money in</small><strong className="positive">+{money.format(incomeReceived)}</strong></span>
               <span><small>Entries</small><strong>{monthExpenses.length + monthIncomes.length}</strong></span>
               <span><small>Limit used</small><strong>{hasTarget ? `${Math.round(rawTargetProgress)}%` : "—"}</strong></span>
             </div>
           </article>
-          {monthIncomes.length > 0 && (
+          <div className="ledger-tools">
+            <label className="search-field ledger-search">
+              <Icon name="search" />
+              <span className="visually-hidden">Search transactions</span>
+              <input type="search" value={ledgerSearch} onChange={(event) => setLedgerSearch(event.target.value)} placeholder="Search by name or category" />
+            </label>
+            <button type="button" className={activeFilterCount === 0 ? "ib ledger-filter-trigger" : "ib ledger-filter-trigger is-filtered"} onClick={() => setFiltersOpen(true)} aria-haspopup="dialog" aria-label={activeFilterCount === 0 ? "Filter" : `Filter, ${activeFilterCount} on`}>
+              <Icon name="filter" />{activeFilterCount > 0 && <span className="filter-badge" aria-hidden="true">{activeFilterCount}</span>}
+            </button>
+          </div>
+          <div className="ledger-chips" role="group" aria-label="Show">
+            {(["all", "expenses", "income"] as const).map((kind) => (
+              <button key={kind} type="button" className={ledgerKind === kind && (kind !== "all" || ledgerFilter === "All") ? "chip active" : "chip"} aria-pressed={ledgerKind === kind && (kind !== "all" || ledgerFilter === "All")} onClick={() => { setLedgerKind(kind); if (kind !== "expenses") { setLedgerFilter("All"); setOtherFilter(null); } }}>{kind === "all" ? "All" : kind === "expenses" ? "Expenses" : "Income"}</button>
+            ))}
+            {categoryTotals.filter((item) => item.total > 0).slice(0, 6).map((item) => (
+              <button key={item.name} type="button" className={ledgerFilter === item.name ? "chip active" : "chip"} aria-pressed={ledgerFilter === item.name} onClick={() => { setLedgerKind("expenses"); setOtherFilter(null); setLedgerFilter(ledgerFilter === item.name ? "All" : item.name); }}>{item.name}</button>
+            ))}
+          </div>
+          {monthIncomes.length > 0 && ledgerKind !== "expenses" && ledgerFilter === "All" && (
             <section className="income-ledger" aria-labelledby="income-ledger-title">
               <div className="section-heading income-heading">
-                <div><h2 id="income-ledger-title">Income</h2></div>
+                <div><h2 id="income-ledger-title">Money in</h2></div>
                 <strong>+{money.format(incomeReceived)}</strong>
               </div>
               <div className="income-list">
@@ -2115,7 +2055,7 @@ export default function PocketDashboard() {
                   <article className="expense-row income-row" key={income.id}>
                     <button className="transaction-main" type="button" onClick={() => openEditIncome(income)} aria-label={`Edit ${income.source || "income"}, ${money.format(income.amount)}`}>
                       <span className="expense-icon income-icon"><Icon name="incoming" /></span>
-                      <span className="expense-copy"><strong>{income.source || "Income"}</strong><span>{expenseDateLabel(income.date)} · Income</span></span>
+                      <span className="expense-copy"><strong>{income.source || "Income"}</strong><span>{expenseDateLabel(income.date)}</span></span>
                       <strong className="income-amount">+{money.format(income.amount)}</strong>
                     </button>
                     <button className="transaction-more" type="button" onClick={() => setEntryMenu({ type: "income", entry: income })} aria-label={`More options for ${income.source || "income"}`}><Icon name="more" /></button>
@@ -2124,25 +2064,8 @@ export default function PocketDashboard() {
               </div>
             </section>
           )}
-          <div className="ledger-control-card"><div className="section-heading expense-heading">
-            <div>
-              <h2 id="all-expenses-title">{ledgerFilter === "All" ? "Expenses" : `${ledgerFilter} expenses`}</h2>
-            </div>
-            <div className="ledger-totals">
-              <span>{ledgerExpenses.length} {ledgerExpenses.length === 1 ? "entry" : "entries"}</span>
-              <strong>{money.format(ledgerTotal)}</strong>
-            </div>
-          </div>
-
-          <div className="ledger-tools">
-            <label className="ledger-search">
-              <span className="visually-hidden">Search transactions</span>
-              <input type="search" value={ledgerSearch} onChange={(event) => setLedgerSearch(event.target.value)} placeholder="Search expenses" />
-            </label>
-            <button type="button" className={activeFilterCount === 0 ? "ledger-filter-trigger" : "ledger-filter-trigger is-filtered"} onClick={() => setFiltersOpen(true)} aria-haspopup="dialog">
-              <Icon name="filter" /> {activeFilterCount === 0 ? "Filter" : activeFilterCount === 1 && ledgerFilter !== "All" ? ledgerFilter : `${activeFilterCount} ${activeFilterCount === 1 ? "filter" : "filters"}`}
-            </button>
-          </div>
+          {ledgerKind !== "income" && <div className="ledger-control-card">
+          <div className="section-row expense-heading"><h2 id="all-expenses-title">{ledgerFilter === "All" ? "Money out" : `${ledgerFilter}`}</h2><span>{ledgerExpenses.length} {ledgerExpenses.length === 1 ? "entry" : "entries"} · {money.format(ledgerTotal)}</span></div>
           {ledgerFilter === "Other" && otherBreakdown.length > 0 && (
             <section className="other-breakdown" aria-label="Other spending by name">
               <div className="other-breakdown-heading">
@@ -2158,9 +2081,9 @@ export default function PocketDashboard() {
                 ))}
               </div>
             </section>
-          )}</div>
+          )}</div>}
 
-          {expenseGroups.length ? (
+          {ledgerKind === "income" ? (monthIncomes.length === 0 ? <div className="empty-state"><Icon name="incoming" /><strong>No income this month</strong><p>Tap + and choose Income to record money in.</p></div> : null) : expenseGroups.length ? (
             <div className="expense-groups">
               {expenseGroups.map((group) => (
                 <div className="expense-group" key={group.date}>
@@ -2170,12 +2093,11 @@ export default function PocketDashboard() {
                   </div>
                   <div className="expense-list">
                     {group.expenses.map((expense) => {
-                      const item = categoryCatalog.find((candidate) => candidate.name === expense.category) ?? { icon: "🏷️", color: "#92989f" };
                       return (
                         <article className="expense-row" key={expense.id}>
                           <button className="transaction-main" type="button" onClick={() => openEditExpense(expense)} aria-label={`Edit ${expense.note || expense.category} expense, ${money.format(expense.amount)}`}>
-                            <span className="expense-icon" style={{ background: `${item.color}22` }} aria-hidden="true">{item.icon}</span>
-                            <span className="expense-copy"><strong>{expense.note || expense.category}</strong><span>{expenseDateLabel(expense.date)} · {expense.category}{expense.category === "Other" && expense.label ? ` · ${expense.label}` : ""}</span></span>
+                            <span className="expense-icon cat-tile" aria-hidden="true"><CategoryIcon name={expense.category} /></span>
+                            <span className="expense-copy"><strong>{expense.note || expense.category}</strong><span>{expense.category}{expense.category === "Other" && expense.label ? `, ${expense.label}` : ""}</span></span>
                             <strong className="expense-amount">−{money.format(expense.amount)}</strong>
                           </button>
                           <button className="transaction-more" type="button" onClick={() => setEntryMenu({ type: "expense", entry: expense })} aria-label={`More options for ${expense.note || expense.category} expense`}><Icon name="more" /></button>
@@ -2197,53 +2119,62 @@ export default function PocketDashboard() {
       {activeView === "reports" && (
         <section className="reports-view" aria-labelledby="reports-title">
           <article className="money-card report-card">
-            <span className="money-card-ring" aria-hidden="true" />
-            <h2 id="reports-title" className="card-label">{ownerHeading} report, {monthLabel(selectedMonth)}</h2>
+            <span className="money-card-orb" aria-hidden="true" />
+            <h2 id="reports-title" className="card-label">{monthLabel(selectedMonth)}</h2>
             <p className="card-headline">{hasAvailableBalance
               ? balanceExceeded ? `${money.format(Math.abs(balanceDifference))} more spent than you had` : `${unspentPercent}% of your money is still unspent`
               : `${money.format(spent)} spent this month`}</p>
-            <div className="card-stats card-stats-wrap">
+            <div className="card-stats card-stats-row">
               <span><small>Spent</small><strong>{money.format(spent)}</strong></span>
               <span><small>Daily average</small><strong>{money.format(spent / daysInSelectedMonth)}</strong></span>
-              <span><small>Income</small><strong>{money.format(incomeReceived)}</strong></span>
-              <span><small>Starting balance</small><strong>{hasOpeningBalance ? money.format(openingBalance) : "Not set"}</strong></span>
-              <span><small>{balanceExceeded ? "Over balance" : "Balance now"}</small><strong>{hasAvailableBalance ? money.format(Math.abs(balanceDifference)) : "Not set"}</strong></span>
-              <span><small>Savings goal</small><strong>{hasSavingsTarget ? money.format(savingsTarget) : "Not set"}</strong></span>
+              <span><small>Biggest</small><strong>{biggestExpense ? `${money.format(biggestExpense.amount)} ${biggestExpense.category.toLocaleLowerCase()}` : "—"}</strong></span>
             </div>
-            <p className={monthChange !== null && monthChange > 0 ? "report-delta report-delta-up" : "report-delta"}>
-              {monthChange === null
-                ? "No spending recorded for the previous month"
-                : monthChange === 0
-                  ? "Same spending as last month"
-                  : `${Math.abs(Math.round(monthChange))}% ${monthChange > 0 ? "higher" : "lower"} than last month`}
-            </p>
+            {monthChange !== null && <p className={monthChange > 0 ? "report-delta report-delta-up" : "report-delta"}>{monthChange === 0 ? "Same spending as last month" : `${Math.abs(Math.round(monthChange))}% ${monthChange > 0 ? "higher" : "lower"} than last month`}</p>}
           </article>
-          {isCompletedMonth && (
-            <article className={`panel month-end-summary ${completedSavingsGoal ? "month-end-summary-success" : "month-end-summary-missed"}`} aria-labelledby="month-end-summary-title">
-              <div className="month-end-summary-heading">
-                <div>
-                  <h2 id="month-end-summary-title">{monthLabel(selectedMonth)} summary</h2>
-                </div>
-                <span>{hasSavingsTarget ? (completedSavingsGoal ? "Goal achieved" : "Goal not achieved") : "No savings goal"}</span>
-              </div>
-              <div className="month-end-summary-grid">
-                <span><small>Starting balance</small><strong>{hasOpeningBalance ? money.format(openingBalance) : "Not set"}</strong></span>
-                <span><small>Income received</small><strong>{money.format(incomeReceived)}</strong></span>
-                <span><small>Total spent</small><strong>{money.format(spent)}</strong></span>
-                <span><small>Total saved</small><strong>{hasAvailableBalance ? money.format(saved) : "Not set"}</strong></span>
-                <span><small>Savings target</small><strong>{hasSavingsTarget ? money.format(savingsTarget) : "Not set"}</strong></span>
-              </div>
-              <p>
-                {hasSavingsTarget && hasAvailableBalance
-                  ? completedSavingsGoal
-                    ? `You saved ${money.format(saved - savingsTarget)} more than your goal.`
-                    : `You finished ${money.format(savingsTarget - saved)} below your savings goal.`
-                  : "Set a starting balance and savings goal to measure achievement for future months."}
-              </p>
-            </article>
-          )}
 
-          <article className="panel chart-card" aria-labelledby="savings-chart-title">
+          <section className="plain-section" aria-labelledby="weekly-chart-title">
+            <div className="section-row"><h2 id="weekly-chart-title">Spending by week</h2></div>
+            {(() => {
+              const top = Math.max(...weeklyTotals, 0);
+              const today = clockDate.slice(0, 7) === selectedMonth ? Number(clockDate.slice(8, 10)) : selectedMonth < clockDate.slice(0, 7) ? 99 : 0;
+              const labels = ["1–7", "8–14", "15–21", "22–28", `29–${daysInSelectedMonth}`];
+              const compact = (value: number) => value >= 1000 ? `${currencySymbol}${(value / 1000).toFixed(value >= 10000 ? 0 : 1).replace(/\.0$/, "")}k` : money.format(value);
+              const peak = weeklyTotals.indexOf(top);
+              return (
+                <>
+                  <div className="week-bars" role="img" aria-label={`Spending by week: ${weeklyTotals.map((value, index) => `days ${labels[index]} ${money.format(value)}`).join(", ")}`}>
+                    {weeklyTotals.map((value, index) => {
+                      const started = today >= index * 7 + 1;
+                      return (
+                        <div className="week-bar" key={labels[index]}>
+                          <span className="week-bar-amount">{started ? compact(value) : "–"}</span>
+                          <i className={value > 0 ? index === peak ? "week-bar-peak" : "week-bar-fill" : "week-bar-none"} style={{ height: value > 0 && top > 0 ? `${Math.max((value / top) * 84, 6)}px` : "4px" }} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="week-labels" aria-hidden="true">{labels.map((label) => <span key={label}>{label}</span>)}</div>
+                </>
+              );
+            })()}
+          </section>
+
+          <section className="plain-section" aria-labelledby="category-chart-title">
+            <div className="section-row"><h2 id="category-chart-title">Where it went</h2>{topCategory && <span>{monthExpenses.length} entries</span>}</div>
+            {topCategory ? (
+              <div className="where-list">
+                {categoryTotals.filter((item) => item.total > 0).map((item) => (
+                  <button type="button" className="where-row" key={item.name} onClick={() => selectCategory(item.name)} aria-label={`View ${item.name} transactions: ${money.format(item.total)}`}>
+                    <span>{item.name}</span>
+                    <span className="bar"><i style={{ width: `${(item.total / topCategory.total) * 100}%` }} /></span>
+                    <strong>{money.format(item.total)}</strong>
+                  </button>
+                ))}
+              </div>
+            ) : <p className="muted-line">No expenses yet this month.</p>}
+          </section>
+
+          <article className="plain-section chart-card" aria-labelledby="savings-chart-title">
             <div className="section-heading">
               <div><h2 id="savings-chart-title">Spent &amp; saved</h2></div>
               <span>{monthLabel(selectedMonth)}</span>
@@ -2275,54 +2206,31 @@ export default function PocketDashboard() {
             )}
           </article>
 
-          <article className="panel chart-card" aria-labelledby="category-chart-title">
-            <div className="section-heading">
-              <div><h2 id="category-chart-title">By category</h2></div>
-              <span>{monthExpenses.length} entries</span>
-            </div>
-            {topCategory ? (
-              <div className="category-column-section">
-                <div
-                  className="category-column-chart"
-                  style={{ gridTemplateColumns: `repeat(${categoryTotals.filter((item) => item.total > 0).length}, minmax(34px, 1fr))` }}
-                  role="group"
-                  aria-label="Expense share by category shown as vertical columns"
-                >
-                  {categoryTotals.filter((item) => item.total > 0).map((item) => (
-                    <button type="button" className="category-column" key={item.name} aria-label={`View ${item.name} transactions: ${money.format(item.total)}`} onClick={() => selectCategory(item.name)}>
-                      <div><span style={{ height: `${Math.max((item.total / topCategory.total) * 100, 7)}%`, background: `linear-gradient(180deg, ${item.color}, ${item.color}b8)` }} /></div>
-                      <small aria-hidden="true">{item.icon}</small>
-                    </button>
-                  ))}
+          {isCompletedMonth && (
+            <article className={`panel month-end-summary ${completedSavingsGoal ? "month-end-summary-success" : "month-end-summary-missed"}`} aria-labelledby="month-end-summary-title">
+              <div className="month-end-summary-heading">
+                <div>
+                  <h2 id="month-end-summary-title">{monthLabel(selectedMonth)} summary</h2>
                 </div>
-                <div className="category-column-legend">
-                  {categoryTotals.filter((item) => item.total > 0).map((item) => (
-                    <button type="button" key={item.name} onClick={() => selectCategory(item.name)} aria-label={`View ${item.name} transactions`}>
-                      <span><i style={{ background: item.color }} />{item.name}</span>
-                      <strong>{money.format(item.total)} <small>&middot; {Math.round((item.total / spent) * 100)}%</small></strong>
-                    </button>
-                  ))}
-                </div>
+                <span>{hasSavingsTarget ? (completedSavingsGoal ? "Goal achieved" : "Goal not achieved") : "No savings goal"}</span>
               </div>
-            ) : <div className="chart-empty"><Icon name="chart" /><p>No expenses to chart yet.</p></div>}
-          </article>
+              <div className="month-end-summary-grid">
+                <span><small>Starting balance</small><strong>{hasOpeningBalance ? money.format(openingBalance) : "Not set"}</strong></span>
+                <span><small>Income received</small><strong>{money.format(incomeReceived)}</strong></span>
+                <span><small>Total spent</small><strong>{money.format(spent)}</strong></span>
+                <span><small>Total saved</small><strong>{hasAvailableBalance ? money.format(saved) : "Not set"}</strong></span>
+                <span><small>Savings target</small><strong>{hasSavingsTarget ? money.format(savingsTarget) : "Not set"}</strong></span>
+              </div>
+              <p>
+                {hasSavingsTarget && hasAvailableBalance
+                  ? completedSavingsGoal
+                    ? `You saved ${money.format(saved - savingsTarget)} more than your goal.`
+                    : `You finished ${money.format(savingsTarget - saved)} below your savings goal.`
+                  : "Set a starting balance and savings goal to measure achievement for future months."}
+              </p>
+            </article>
+          )}
 
-          <article className="panel chart-card" aria-labelledby="weekly-chart-title">
-            <div className="section-heading">
-              <div><h2 id="weekly-chart-title">Weekly trend</h2></div>
-              <span>{monthLabel(selectedMonth)}</span>
-            </div>
-            <WeeklyTrendChart values={weeklyTotals} theme={activeTheme} money={money} />
-            <div className="line-chart-range" aria-hidden="true">
-              <span>Days 1–7</span><span>8–14</span><span>15–21</span><span>22–28</span><span>29–{daysInSelectedMonth}</span>
-            </div>
-          </article>
-
-          <div className="insight-grid" aria-label="Monthly insights">
-            <article><span>Top category</span><strong>{topCategory?.name ?? "—"}</strong><small>{topCategory ? money.format(topCategory.total) : "No data"}</small></article>
-            <article><span>Biggest expense</span><strong>{biggestExpense?.note || biggestExpense?.category || "—"}</strong><small>{biggestExpense ? money.format(biggestExpense.amount) : "No data"}</small></article>
-            <article><span>Daily average</span><strong>{money.format(spent / daysInSelectedMonth)}</strong><small>Across {daysInSelectedMonth} days</small></article>
-          </div>
         </section>
       )}
 
@@ -2335,17 +2243,17 @@ export default function PocketDashboard() {
         const suggestion = suggestedInvestPercent(salaryValue);
         const groups = [
           { label: "Needs", share: needs, color: "#ffffff" },
-          { label: "Wants", share: sharesDraft.flexible, color: "#60a5fa" },
+          { label: "Wants", share: sharesDraft.flexible, color: "#3b82f6" },
           { label: "Invest", share: sharesDraft.invest, color: "#34d399" },
-          { label: "Save", share: sharesDraft.savings, color: "#bfdbfe" },
+          { label: "Save", share: sharesDraft.savings, color: "#93c5fd" },
         ];
         const step = (key: keyof SalaryPlan["shares"], delta: number) => setSharesDraft((current) => ({ ...current, [key]: Math.min(Math.max(current[key] + delta, 0), 100) }));
         return (
         <section className="planner-view" aria-labelledby="salary-title">
           <article className="money-card planner-card">
             <span className="money-card-ring" aria-hidden="true" />
-            <h2 id="salary-title" className="card-label">Monthly salary, {monthLabel(selectedMonth)}</h2>
-            <strong className="card-figure">{salaryValue ? money.format(salaryValue) : "Enter below"}</strong>
+            <h2 id="salary-title" className="card-label">Monthly salary</h2>
+            <strong className="card-figure">{money.format(salaryValue)}</strong>
             <div className="share-bar" aria-hidden="true">{groups.map((group) => group.share > 0 && <span key={group.label} style={{ width: `${group.share}%`, background: group.color }} />)}</div>
             <div className="card-stats card-stats-four">
               {groups.map((group) => <span key={group.label}><small>{group.label} {group.share}%</small><strong className={group.label === "Invest" ? "positive" : ""}>{salaryValue ? money.format(Math.round(salaryValue * group.share / 100)) : "—"}</strong></span>)}
@@ -2367,10 +2275,11 @@ export default function PocketDashboard() {
                 </div>
               </aside>
             )}
-            <div className="section-row"><h3>Where it can go</h3><span className={shareTotal === 100 ? "" : "warning-text"}>{shareTotal}% planned</span></div>
+            <div className="section-row"><h3>Category limits</h3><span className={shareTotal === 100 ? "" : "warning-text"}>{shareTotal}% planned</span></div>
             <div className="share-rows">
-              {salaryBuckets.map(({ key, label }) => (
+              {[...salaryBuckets].sort((first, second) => Number(second.key === "invest") - Number(first.key === "invest")).map(({ key, label }) => (
                 <div className="share-row" key={key}>
+                  <span className={key === "invest" ? "cat-tile cat-tile-small cat-tile-green" : "cat-tile cat-tile-small"} aria-hidden="true"><Icon name={bucketIcon[key]} /></span>
                   <span className="share-copy"><strong>{label}</strong><small>{allocation ? `${money.format(allocation[key])} a month` : key === "savings" ? "Becomes your savings goal" : key === "invest" ? "SIP, mutual funds, FD" : availableCategories.filter((item) => bucketForCategory(item.name) === key).map((item) => item.name).join(", ") || "No category yet"}</small></span>
                   <button type="button" className="stepper" onClick={() => step(key, -1)} aria-label={`Less for ${label}`}><Icon name="minus" /></button>
                   <label className="share-value"><input type="number" min="0" max="100" step="1" inputMode="numeric" value={sharesDraft[key]} onChange={(event) => setSharesDraft((current) => ({ ...current, [key]: Math.min(Math.max(Number(event.target.value) || 0, 0), 100) }))} aria-label={`${label} percentage`} />%</label>
@@ -2388,13 +2297,8 @@ export default function PocketDashboard() {
               <input type="checkbox" checked={salarySavingsDraft} onChange={(event) => setSalarySavingsDraft(event.target.checked)} />
             </label>
             {salaryMessage && <p className="form-message" role="status">{salaryMessage}</p>}
-            <button className="primary-button" type="submit">Save plan for {monthLabel(selectedMonth)}</button>
+            <div className="sticky-foot"><button className="primary-button" type="submit">Save plan</button></div>
           </form>
-          <button type="button" className="trip-banner" onClick={() => { setTripDetailId(null); changeView("trips"); }}>
-            <span className="row-tile" aria-hidden="true"><Icon name="people" /></span>
-            <span className="row-copy"><strong>Splitting a bill with friends?</strong><small>Make a trip to track who paid and who owes.</small></span>
-            <Icon name="chevronRight" />
-          </button>
         </section>
         );
       })()}
@@ -2464,9 +2368,9 @@ export default function PocketDashboard() {
             <article className="panel settings-card settings-card-wide category-manager" id="manage-categories">
               <div className="settings-card-heading"><span className="settings-card-icon"><Icon name="tag" /></span><div><h2>Expense categories</h2></div></div>
               <p>Add a category or hide one you do not use. Existing transactions stay unchanged.</p>
-              <form className="category-create-form" onSubmit={saveCategory}><input value={categoryNameDraft} onChange={(event) => setCategoryNameDraft(event.target.value)} placeholder="Category name" aria-label="New category name" maxLength={24} required /><select value={categoryEmojiDraft} onChange={(event) => setCategoryEmojiDraft(event.target.value)} aria-label="Category emoji"><option>🏷️</option><option>🍜</option><option>🏠</option><option>📚</option><option>🎁</option><option>🐾</option><option>💼</option><option>💊</option><option>☕</option><option>🎮</option></select><input type="color" value={categoryColorDraft} onChange={(event) => setCategoryColorDraft(event.target.value)} aria-label="Category colour" /><button type="submit">Add</button></form>
+              <form className="category-create-form" onSubmit={saveCategory}><input value={categoryNameDraft} onChange={(event) => setCategoryNameDraft(event.target.value)} placeholder="Category name" aria-label="New category name" maxLength={24} required /><button type="submit">Add</button></form>
               {categoryMessage && <p className="form-message" role="status">{categoryMessage}</p>}
-              <div className="category-manage-list">{categoryCatalog.map((item) => <div key={item.name}><span aria-hidden="true">{item.icon}</span><strong>{item.name}</strong><button type="button" onClick={() => toggleCategoryVisibility(item.name)}>{hiddenCategories.includes(item.name) ? "Show" : "Hide"}</button>{customCategories.some((candidate) => candidate.name === item.name) && <button type="button" onClick={() => { setRenameDraft(item.name); setCategoryMessage(""); setRenameTarget(item.name); }} aria-label={`Rename ${item.name} category`}>Rename</button>}{customCategories.some((candidate) => candidate.name === item.name) && <button type="button" onClick={() => removeCustomCategory(item.name)} aria-label={`Remove ${item.name} category`}>Remove</button>}</div>)}</div>
+              <div className="category-manage-list">{categoryCatalog.map((item) => <div key={item.name}><span className="cat-tile cat-tile-small" aria-hidden="true"><CategoryIcon name={item.name} /></span><strong>{item.name}</strong><button type="button" onClick={() => toggleCategoryVisibility(item.name)}>{hiddenCategories.includes(item.name) ? "Show" : "Hide"}</button>{customCategories.some((candidate) => candidate.name === item.name) && <button type="button" onClick={() => { setRenameDraft(item.name); setCategoryMessage(""); setRenameTarget(item.name); }} aria-label={`Rename ${item.name} category`}>Rename</button>}{customCategories.some((candidate) => candidate.name === item.name) && <button type="button" onClick={() => removeCustomCategory(item.name)} aria-label={`Remove ${item.name} category`}>Remove</button>}</div>)}</div>
             </article>
 
             <article className="panel settings-card settings-card-wide"><div className="settings-card-heading"><span className="settings-card-icon"><Icon name="calculator" /></span><div><h2>Salary and bill tools</h2></div></div><button className="settings-action" type="button" onClick={() => changeView("salary")}>Open salary planner <Icon name="chevronRight" /></button></article>
@@ -2568,11 +2472,11 @@ export default function PocketDashboard() {
       </div>}
 
       <nav className="bottom-nav professional-nav" aria-label="Main app navigation">
-        <button type="button" className={activeView === "home" ? "active" : ""} onClick={() => changeView("home")} aria-current={activeView === "home" ? "page" : undefined}><Icon name="home" /><small>Home</small></button>
-        <button type="button" className={activeView === "transactions" ? "active" : ""} onClick={() => changeView("transactions")} aria-current={activeView === "transactions" ? "page" : undefined}><Icon name="list" /><small>Transactions</small></button>
-        <span className="nav-add-slot"><button className="floating-add" type="button" onClick={openAddExpense} aria-label="Add expense or income"><Icon name="plus" /></button></span>
-        <button type="button" className={activeView === "trips" ? "active" : ""} onClick={() => { setTripDetailId(null); changeView("trips"); }} aria-current={activeView === "trips" ? "page" : undefined}><Icon name="trip" /><small>Trips</small></button>
-        <button type="button" className={activeView === "reports" ? "active" : ""} onClick={() => changeView("reports")} aria-current={activeView === "reports" ? "page" : undefined}><Icon name="chart" /><small>Reports</small></button>
+        <button type="button" className={activeView === "home" ? "active" : ""} onClick={() => changeView("home")} aria-current={activeView === "home" ? "page" : undefined}><Icon name="navHome" /><small>Home</small></button>
+        <button type="button" className={activeView === "transactions" ? "active" : ""} onClick={() => changeView("transactions")} aria-current={activeView === "transactions" ? "page" : undefined}><Icon name="navEntries" /><small>Entries</small></button>
+        <span className="nav-add-slot"><button className="floating-add" type="button" onClick={openAddExpense} aria-label="Add expense or income"><svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button></span>
+        <button type="button" className={activeView === "trips" ? "active" : ""} onClick={() => { setTripDetailId(null); changeView("trips"); }} aria-current={activeView === "trips" ? "page" : undefined}><Icon name="navTrips" /><small>Trips</small></button>
+        <button type="button" className={activeView === "reports" ? "active" : ""} onClick={() => changeView("reports")} aria-current={activeView === "reports" ? "page" : undefined}><Icon name="navReports" /><small>Reports</small></button>
       </nav>
       {entryAdded && (
         <div className="app-toast" role="status" aria-live="polite">
@@ -2605,11 +2509,11 @@ export default function PocketDashboard() {
 
             <div className={entryType === "income" ? "entry-card entry-card-income" : "entry-card"}>
               <span className="entry-card-glow" aria-hidden="true" /><span className="entry-card-ring" aria-hidden="true" /><span className="entry-card-ring entry-card-ring-small" aria-hidden="true" />
+              <span className="entry-card-ring entry-card-ring-left" aria-hidden="true" />
               <span className="entry-card-label">{entryType === "income" ? "Money in" : "Amount"}</span>
-              <label className="entry-card-amount">
-                <span>{currencySymbol}</span>
-                <input autoFocus value={amount} onChange={(event) => setAmount(event.target.value)} type="number" min="1" step="1" inputMode="decimal" placeholder="0" aria-label={`${entryType} amount`} required style={{ width: `${Math.max(amount.length, 1) + 0.6}ch` }} />
-              </label>
+              <output className={amount ? "entry-card-amount" : "entry-card-amount is-empty"} aria-live="polite" aria-label={`${entryType} amount`}>
+                <span>{currencySymbol}</span>{(() => { const [whole, part] = amount.split("."); const grouped = whole ? Number(whole).toLocaleString("en-IN") : "0"; return part !== undefined ? `${grouped}.${part}` : grouped; })()}
+              </output>
               {entryType === "expense"
                 ? <input className="entry-card-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note" aria-label="Expense note" maxLength={80} />
                 : <input className="entry-card-note" value={source} onChange={(event) => setSource(event.target.value)} placeholder="Who or where from?" aria-label="Income source" maxLength={60} />}
@@ -2618,11 +2522,11 @@ export default function PocketDashboard() {
             {entryType === "expense" && <div className="paper-entry-row category-tiles" role="radiogroup" aria-label="Expense category">
               {quickCategories.map((item) => (
                 <button key={item.name} type="button" role="radio" aria-checked={category === item.name} className={category === item.name ? "category-tile-pick selected" : "category-tile-pick"} onClick={() => setCategory(item.name)}>
-                  <span aria-hidden="true">{item.icon}</span><small>{item.name}</small>
+                  <span aria-hidden="true"><CategoryIcon name={item.name} /></span><small>{item.name}</small>
                 </button>
               ))}
               <button type="button" className={quickCategories.some((item) => item.name === category) ? "category-tile-pick" : "category-tile-pick selected"} onClick={() => { setCategorySearch(""); setMoreCategoriesOpen(true); }} aria-haspopup="dialog" aria-expanded={moreCategoriesOpen}>
-                <span aria-hidden="true">{quickCategories.some((item) => item.name === category) ? <Icon name="grid" /> : pickable.find((item) => item.name === category)?.icon ?? "🏷️"}</span><small>{quickCategories.some((item) => item.name === category) ? "Other" : category}</small>
+                <span aria-hidden="true">{quickCategories.some((item) => item.name === category) ? <Icon name="otherList" /> : <CategoryIcon name={category} />}</span><small>{quickCategories.some((item) => item.name === category) ? "Other" : category}</small>
               </button>
             </div>}
 
@@ -2663,7 +2567,24 @@ export default function PocketDashboard() {
                 </div>
               </div>
             )}
-            <div className="entry-foot"><button className="primary-button" type="submit">{activeLimitWarning ? "Record over the limit" : editingEntry ? "Save changes" : `Save ${entryType}`}</button></div>
+            <div className="entry-foot">
+              {amountNudge && !amount && <p className="entry-nudge" role="alert">Enter an amount first.</p>}
+              <div className="keypad" role="group" aria-label="Amount keypad">
+                {["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "back"].map((key) => (
+                  <button key={key} type="button" aria-label={key === "back" ? "Delete last digit" : key === "." ? "Decimal point" : key} onClick={() => {
+                    setAmountNudge(false);
+                    setAmount((current) => {
+                      if (key === "back") return current.slice(0, -1);
+                      if (key === ".") return current.includes(".") ? current : `${current || "0"}.`;
+                      const [whole, part] = current.split(".");
+                      if (part !== undefined) return part.length >= 2 ? current : current + key;
+                      if (whole.length >= 9) return current;
+                      return whole === "0" ? key : current + key;
+                    });
+                  }}>{key === "back" ? <Icon name="backspace" /> : key}</button>
+                ))}
+              </div>
+              <button className="primary-button" type="submit">{activeLimitWarning ? "Record over the limit" : editingEntry ? "Save changes" : `Save ${entryType}`}</button></div>
           </form>
         </div>
       )}
@@ -2675,7 +2596,7 @@ export default function PocketDashboard() {
           <label className="search-field"><Icon name="search" /><input value={categorySearch} onChange={(event) => setCategorySearch(event.target.value)} placeholder="Search categories" aria-label="Search categories" /></label>
           <div className="choice-list category-rows" role="radiogroup" aria-label="Expense category">
             {moreCategories.map((item) => <button key={item.name} type="button" role="radio" aria-checked={category === item.name} className={category === item.name ? "selected" : ""} onClick={() => { setCategory(item.name); setMoreCategoriesOpen(false); setCategoryPickerOpen(false); }}>
-              <span className="row-tile" style={{ background: `${item.color}22` }} aria-hidden="true">{item.icon}</span>
+              <span className="row-tile" aria-hidden="true"><CategoryIcon name={item.name} /></span>
               <span className="row-copy"><strong>{item.name}</strong><small>{monthCategoryUse[item.name] ? `Used ${monthCategoryUse[item.name] === 1 ? "once" : `${monthCategoryUse[item.name]} times`} this month` : customCategories.some((custom) => custom.name === item.name) ? "Saved by you" : categoryUse[item.name] ? `Used ${categoryUse[item.name] === 1 ? "once" : `${categoryUse[item.name]} times`}` : "Built in"}</small></span>
               <span className="choice-indicator" aria-hidden="true" />
             </button>)}

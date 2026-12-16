@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { DatePickerSheet } from "./DatePickerSheet";
-import { Icon } from "./Icon";
+import { CategoryIcon, Icon } from "./Icon";
 import type { CategoryDefinition } from "./pocketExtras";
 import { SplitMode, Trip, TripExpense, expenseShares, settleUp, splitProblem, tripBalances, tripSummaryText, tripTotal } from "./trips";
 
@@ -222,7 +222,7 @@ export function TripsScreen({ trips, setTrips, detailId, setDetailId, sheet, set
             </div>
           </div>}
           <div className="field"><span>Category</span>
-            <div className="chip-row">{categories.map((item) => <button key={item.name} type="button" className={draft.category === item.name ? "cat-chip selected" : "cat-chip"} onClick={() => setDraft({ ...draft, category: item.name })} aria-pressed={draft.category === item.name}><span aria-hidden="true">{item.icon}</span>{item.name}</button>)}</div>
+            <div className="chip-row">{categories.map((item) => <button key={item.name} type="button" className={draft.category === item.name ? "cat-chip selected" : "cat-chip"} onClick={() => setDraft({ ...draft, category: item.name })} aria-pressed={draft.category === item.name}><CategoryIcon name={item.name} />{item.name}</button>)}</div>
           </div>
           <div className="field"><span>Date</span><button type="button" className="pill-field" onClick={() => setDatePicker("expense")}><Icon name="calendar" />{dayLabel(draft.date)}</button></div>
           {(shares[0] ?? 0) > 0 && <p className="hint-line"><Icon name="alert" />Your {format(shares[0])} share also counts in {draft.category} for {new Intl.DateTimeFormat("en-IN", { month: "long" }).format(new Date(`${draft.date}T12:00:00`))}.</p>}
@@ -296,10 +296,9 @@ export function TripsScreen({ trips, setTrips, detailId, setDetailId, sheet, set
         <section className="plain-section">
           <div className="section-row"><h3>Expenses</h3><span>{trip.expenses.length} {trip.expenses.length === 1 ? "expense" : "expenses"}</span></div>
           {expenses.length ? expenses.map((item) => {
-            const category = categories.find((candidate) => candidate.name === item.category);
             return (
               <button type="button" className="list-row list-row-button" key={item.id} onClick={() => openExpense(trip, item)}>
-                <span className="row-tile" aria-hidden="true">{category?.icon ?? "🏷️"}</span>
+                <span className="row-tile" aria-hidden="true"><CategoryIcon name={item.category} /></span>
                 <span className="row-copy"><strong>{item.title}</strong><small>{item.paidBy === 0 ? "You" : trip.members[item.paidBy]} paid{trip.members.length > 1 ? `, ${item.mode === "equal" ? `split ${item.values.filter((value) => value > 0).length} ways` : `split by ${item.mode}`}` : ""} · {dayLabel(item.date)}</small></span>
                 <strong className="row-amount">{format(item.amount)}</strong>
               </button>
@@ -317,38 +316,41 @@ export function TripsScreen({ trips, setTrips, detailId, setDetailId, sheet, set
   const past = trips.filter((item) => item.endDate < today).sort((a, b) => b.endDate.localeCompare(a.endDate));
   return (
     <section className="trips-view" aria-label="Trips">
-      <div className="section-row trips-top"><p className="muted-line">Add what you spend on a trip and see who owes whom.</p><button type="button" className="tint-button" onClick={openNewTrip}><Icon name="plus" />New trip</button></div>
+      <header className="page-head"><h1>Trips</h1><button type="button" className="tint-button" onClick={openNewTrip}><Icon name="plus" />New trip</button></header>
       {current.map((item) => {
         const { net, share: shareOf } = tripBalances(item);
         const total = tripTotal(item);
         return (
-          <button type="button" key={item.id} className="money-card trip-card" onClick={() => setDetailId(item.id)}>
+          <div key={item.id} className="trip-card-wrap">
+          <p className="list-label">{item.startDate > today ? "Coming up" : "On now"}</p>
+          <button type="button" className="money-card trip-card" onClick={() => setDetailId(item.id)}>
             <span className="money-card-ring" aria-hidden="true" />
             <span className="trip-card-top">
-              <span><span className="trip-card-name">{item.name}</span><span className="card-label">{item.startDate > today ? "Coming up" : "On now"} · {rangeLabel(item)}, {peopleLabel(item.members.length)}</span></span>
+              <span><span className="trip-card-name">{item.name}</span><span className="card-label">{rangeLabel(item)}, {peopleLabel(item.members.length)}</span></span>
               <span className="avatar-stack">{item.members.slice(0, 5).map((name, index) => <Avatar key={name} name={name} index={index} size={30} />)}</span>
             </span>
             <span className="trip-card-total"><strong className="card-figure">{format(total)}</strong>{item.budget > 0 && <span className="card-label">of {format(item.budget)} budget</span>}</span>
             {item.budget > 0 && <span className="card-track"><span style={{ width: `${Math.min((total / item.budget) * 100, 100)}%` }} /></span>}
             <span className="trip-card-foot"><span className="card-label">Your share {format(shareOf[0])}</span>{item.members.length > 1 && <span className={net[0] > 0 ? "positive" : ""}>{net[0] > 0 ? `You get back ${format(net[0])}` : net[0] < 0 ? `You owe ${format(-net[0])}` : "Settled"}</span>}</span>
           </button>
+          </div>
         );
       })}
       {past.length > 0 && <section className="plain-section">
-        <div className="section-row"><h3>Past trips</h3></div>
+        <p className="list-label">Past trips</p>
         {past.map((item) => {
           const { net } = tripBalances(item);
           const open = settleUp(net).length > 0;
           return (
             <button type="button" className="list-row list-row-button" key={item.id} onClick={() => setDetailId(item.id)}>
-              <span className="row-tile" aria-hidden="true"><Icon name="trip" /></span>
+              <span className="row-tile" aria-hidden="true"><Icon name="navTrips" /></span>
               <span className="row-copy"><strong>{item.name}</strong><small>{new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(new Date(`${item.startDate}T12:00:00`))}, {peopleLabel(item.members.length)}</small></span>
               <span className="row-end"><strong className="row-amount">{format(tripTotal(item))}</strong><small className={item.members.length === 1 ? "" : open ? "warning-text" : "positive"}>{item.members.length === 1 ? "Personal" : open ? "To settle" : "Settled"}</small></span>
             </button>
           );
         })}
       </section>}
-      {trips.length === 0 && <div className="empty-state"><Icon name="trip" /><strong>No trips yet</strong><p>Create one for your next holiday or weekend away. Add who came along to split the bills.</p><button type="button" className="primary-button" onClick={openNewTrip}>Create a trip</button></div>}
+      {trips.length === 0 && <div className="empty-state"><Icon name="navTrips" /><strong>No trips yet</strong><p>Create one for your next holiday or weekend away. Add who came along to split the bills.</p><button type="button" className="primary-button" onClick={openNewTrip}>Create a trip</button></div>}
       <p className="info-note"><Icon name="shield" />Trips stay on your phone. Friends don&apos;t need the app: share the summary with them on WhatsApp.</p>
       {tripSheet}{calendar}
     </section>
