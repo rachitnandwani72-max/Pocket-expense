@@ -1,6 +1,6 @@
 export type CategoryDefinition = { name: string; icon: string; color: string };
 export type PocketNote = { id: string; text: string; createdAt: string };
-export type SalaryBucket = "rent" | "food" | "health" | "travel" | "bills" | "flexible" | "savings";
+export type SalaryBucket = "rent" | "food" | "health" | "travel" | "bills" | "flexible" | "invest" | "savings";
 export type SalaryPlan = {
   salary: number;
   shares: Record<SalaryBucket, number>;
@@ -16,12 +16,13 @@ export const salaryBuckets: { key: SalaryBucket; label: string }[] = [
   { key: "travel", label: "Travel" },
   { key: "bills", label: "Bills" },
   { key: "flexible", label: "Other spending" },
+  { key: "invest", label: "Investments" },
   { key: "savings", label: "Savings" },
 ];
 
 // An editable illustration, not a recommendation for every household.
 export const starterShares: SalaryPlan["shares"] = {
-  rent: 25, food: 10, health: 5, travel: 5, bills: 5, flexible: 30, savings: 20,
+  rent: 25, food: 10, health: 5, travel: 5, bills: 5, flexible: 20, invest: 15, savings: 15,
 };
 
 export function salaryAllocation(plan: SalaryPlan) {
@@ -45,7 +46,38 @@ const bucketCategoryNames: Record<Exclude<SpendingBucket, "flexible">, string[]>
   health: ["health", "medical"],
   travel: ["travel", "petrol", "fuel"],
   bills: ["bills", "recharge"],
+  invest: ["invest", "investment", "investments", "sip", "mutual fund", "mutual funds", "fd", "stocks"],
 };
+
+/**
+ * A common rule of thumb for how much of take-home pay to invest, rising with income.
+ * General budgeting guidance, not financial advice.
+ */
+export const investBands = [
+  { upTo: 25_000, percent: 10 },
+  { upTo: 60_000, percent: 15 },
+  { upTo: 150_000, percent: 20 },
+  { upTo: Infinity, percent: 25 },
+] as const;
+
+export function suggestedInvestPercent(salary: number) {
+  if (!Number.isFinite(salary) || salary <= 0) return 0;
+  return investBands.find((band) => salary <= band.upTo)!.percent;
+}
+
+/** Moves the invest share to the suggestion, taking the difference from (or giving it to) Other spending, then Savings. */
+export function withInvestShare(shares: SalaryPlan["shares"], percent: number): SalaryPlan["shares"] {
+  const next = { ...shares };
+  let change = percent - next.invest;
+  next.invest = percent;
+  for (const key of ["flexible", "savings", "rent", "food", "travel", "bills", "health"] as const) {
+    if (change === 0) break;
+    const take = change > 0 ? Math.min(change, next[key]) : change;
+    next[key] -= take;
+    change -= take;
+  }
+  return next;
+}
 
 export function bucketForCategory(category: string): SpendingBucket {
   const name = category.trim().toLocaleLowerCase();
@@ -129,7 +161,8 @@ export function parseSalaryPlans(value: unknown): Record<string, SalaryPlan> | n
         !plan.shares || typeof plan.shares !== "object") return null;
     const shares = {} as SalaryPlan["shares"];
     for (const { key } of salaryBuckets) {
-      const value = plan.shares[key];
+      // Plans saved before the invest share existed have none.
+      const value = key === "invest" && plan.shares[key] === undefined ? 0 : plan.shares[key];
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) return null;
       shares[key] = value;
     }

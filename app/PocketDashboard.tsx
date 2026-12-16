@@ -5,9 +5,12 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { ExpenseRange, filterExpenses, otherLabel, summarizeOther } from "./expenseFilters";
 import { buildCsv } from "./csvExport";
 import { Frequency, RecurringSchedule, nextOccurrence, occurrencesThrough, recurringEntryId, validDate } from "./recurrence";
-import { CategoryDefinition, PocketNote, SalaryPlan, bucketForCategory, categoryLimits, parseCustomCategories, parseHiddenCategories, parseCurrency, parsePocketNotes, parseSalaryPlans, currencies, moneyFormatter, renameCategoryIn, salaryAllocation, salaryBuckets, starterShares } from "./pocketExtras";
+import { CategoryDefinition, PocketNote, SalaryPlan, investBands, suggestedInvestPercent, withInvestShare, bucketForCategory, categoryLimits, parseCustomCategories, parseHiddenCategories, parseCurrency, parsePocketNotes, parseSalaryPlans, currencies, moneyFormatter, renameCategoryIn, salaryAllocation, salaryBuckets, starterShares } from "./pocketExtras";
 import { closingBalance, monthPlan } from "./moneyPlan";
 import { Icon } from "./Icon";
+import { DatePickerSheet } from "./DatePickerSheet";
+import { TripSheet, TripsScreen } from "./TripsScreen";
+import { Trip, TripExpense, expenseShares, linkedExpenseId, parseTrips } from "./trips";
 
 type Category = string;
 
@@ -32,7 +35,7 @@ type Income = {
 type EntryType = "expense" | "income";
 
 type Theme = "light" | "dark";
-type AppView = "home" | "transactions" | "reports" | "account" | "categories" | "notes" | "salary" | "privacy";
+type AppView = "home" | "transactions" | "reports" | "trips" | "account" | "categories" | "notes" | "salary" | "privacy";
 type LockConfig = { salt: string; hash: string };
 
 type PocketBackupPlugin = {
@@ -50,7 +53,7 @@ const NativeData = registerPlugin<PocketDataPlugin>("PocketData");
 
 type PocketBackup = {
   app: "Pocket" | "Rupelle" | "Expense Studio";
-  version: 1 | 2 | 3 | 4 | 5 | 6;
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   exportedAt: string;
   data: {
     expenses: Expense[];
@@ -67,6 +70,7 @@ type PocketBackup = {
     notes?: PocketNote[];
     salaryPlans?: Record<string, SalaryPlan>;
     currency?: string;
+    trips?: Trip[];
   };
 };
 
@@ -79,6 +83,7 @@ const categories: CategoryDefinition[] = [
   { name: "Health", icon: "🩺", color: "#74a98e" },
   { name: "Recharge", icon: "📱", color: "#6999bb" },
   { name: "Petrol", icon: "⛽", color: "#ca786e" },
+  { name: "Invest", icon: "📈", color: "#2f9e75" },
   { name: "Other", icon: "✨", color: "#92989f" },
 ];
 const expenseStorageKey = "pocket-expenses-v3";
@@ -97,7 +102,7 @@ const setupDoneStorageKey = "pocket-setup-done";
 const appLockStorageKey = "pocket-app-lock-v1";
 const autoBackupPrefix = "pocket-auto-backup-";
 const autoBackupsKept = 7;
-const appVersion = "1.6.2";
+const appVersion = "1.7.0";
 const defaultOwnerName = "Expense Studio";
 const legacyDefaultOwnerNames = new Set(["rachit", "ratchet"]);
 
@@ -332,7 +337,7 @@ function parseBackup(value: unknown): PocketBackup["data"] | null {
   const backup = value as Partial<PocketBackup>;
   if (
     (backup.app !== "Pocket" && backup.app !== "Rupelle" && backup.app !== "Expense Studio") ||
-    (backup.version !== 1 && backup.version !== 2 && backup.version !== 3 && backup.version !== 4 && backup.version !== 5 && backup.version !== 6) ||
+    (backup.version !== 1 && backup.version !== 2 && backup.version !== 3 && backup.version !== 4 && backup.version !== 5 && backup.version !== 6 && backup.version !== 7) ||
     !backup.data ||
     typeof backup.data !== "object"
   ) {
@@ -370,7 +375,8 @@ function parseBackup(value: unknown): PocketBackup["data"] | null {
   const hiddenCategories = parseHiddenCategories(data.hiddenCategories ?? []);
   const notes = parsePocketNotes(data.notes ?? []);
   const salaryPlans = parseSalaryPlans(data.salaryPlans ?? {});
-  if (!customCategories || !hiddenCategories || !notes || !salaryPlans) return null;
+  const trips = parseTrips(data.trips ?? []);
+  if (!customCategories || !hiddenCategories || !notes || !salaryPlans || !trips) return null;
 
   return {
     expenses: expenses as Expense[],
@@ -387,6 +393,7 @@ function parseBackup(value: unknown): PocketBackup["data"] | null {
     notes,
     salaryPlans,
     currency: parseCurrency(data.currency),
+    trips,
   };
 }
 
@@ -509,7 +516,7 @@ function WeeklyTrendChart({ values, theme, money }: { values: number[]; theme: T
 
       const textColor = theme === "dark" ? "#a3b0c6" : "#55627a";
       context.fillStyle = textColor;
-      context.font = "600 11px system-ui, sans-serif";
+      context.font = "400 11px Outfit, system-ui, sans-serif";
       context.textAlign = "center";
       points.forEach((point, index) => {
         context.beginPath();
@@ -554,6 +561,14 @@ export default function PocketDashboard() {
   const [hiddenCategories, setHiddenCategories] = useState<string[]>([]);
   const [notes, setNotes] = useState<PocketNote[]>([]);
   const [salaryPlans, setSalaryPlans] = useState<Record<string, SalaryPlan>>({});
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [tripDetailId, setTripDetailId] = useState<string | null>(null);
+  const [tripSheet, setTripSheet] = useState<TripSheet>(null);
+  const [datePicker, setDatePicker] = useState<"entry" | "filterFrom" | "filterTo" | null>(null);
+  const [moreCategoriesOpen, setMoreCategoriesOpen] = useState(false);
+  const [categorySearch, setCategorySearch] = useState("");
+  const [quickCategoryDraft, setQuickCategoryDraft] = useState("");
+  const [shareNotice, setShareNotice] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [categoryNameDraft, setCategoryNameDraft] = useState("");
@@ -563,8 +578,7 @@ export default function PocketDashboard() {
   const [salaryDraft, setSalaryDraft] = useState("");
   const [sharesDraft, setSharesDraft] = useState<SalaryPlan["shares"]>(starterShares);
   const [salaryMessage, setSalaryMessage] = useState("");
-  const [splitAmount, setSplitAmount] = useState("");
-  const [splitPeople, setSplitPeople] = useState("2");
+  const [investTipHidden, setInvestTipHidden] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState(monthKey());
   const [amount, setAmount] = useState("");
   const [entryType, setEntryType] = useState<EntryType>("expense");
@@ -639,7 +653,10 @@ export default function PocketDashboard() {
   useEffect(() => {
     function closeTopLayer(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      if (entryMenu) setEntryMenu(null);
+      if (datePicker) setDatePicker(null);
+      else if (moreCategoriesOpen) setMoreCategoriesOpen(false);
+      else if (tripSheet) setTripSheet(null);
+      else if (entryMenu) setEntryMenu(null);
       else if (filtersOpen) setFiltersOpen(false);
       else if (categoryPickerOpen) setCategoryPickerOpen(false);
       else if (repeatPickerOpen) setRepeatPickerOpen(false);
@@ -648,10 +665,10 @@ export default function PocketDashboard() {
     }
     window.addEventListener("keydown", closeTopLayer);
     return () => window.removeEventListener("keydown", closeTopLayer);
-  }, [entryMenu, filtersOpen, categoryPickerOpen, repeatPickerOpen, addingExpense, menuOpen]);
+  }, [datePicker, moreCategoriesOpen, tripSheet, entryMenu, filtersOpen, categoryPickerOpen, repeatPickerOpen, addingExpense, menuOpen]);
 
   // Android's back button walks the browser history, so every open sheet or inner page owns one history entry.
-  const overlayOpen = menuOpen || filtersOpen || Boolean(entryMenu) || addingExpense || editingName || backupOpen || editingTarget || Boolean(lockSheet) || Boolean(renameTarget);
+  const overlayOpen = menuOpen || filtersOpen || Boolean(entryMenu) || addingExpense || editingName || backupOpen || editingTarget || Boolean(lockSheet) || Boolean(renameTarget) || Boolean(tripSheet) || Boolean(tripDetailId) || Boolean(datePicker) || moreCategoriesOpen;
   const backTargetExists = overlayOpen || activeView !== "home";
   useEffect(() => {
     if (backTargetExists && !historyPushed.current) {
@@ -668,8 +685,11 @@ export default function PocketDashboard() {
     function goBack() {
       if (ignorePop.current) { ignorePop.current = false; return; }
       historyPushed.current = false;
-      if (categoryPickerOpen) setCategoryPickerOpen(false);
+      if (datePicker) setDatePicker(null);
+      else if (moreCategoriesOpen) setMoreCategoriesOpen(false);
+      else if (categoryPickerOpen) setCategoryPickerOpen(false);
       else if (repeatPickerOpen) setRepeatPickerOpen(false);
+      else if (tripSheet) setTripSheet(null);
       else if (entryMenu) setEntryMenu(null);
       else if (filtersOpen) setFiltersOpen(false);
       else if (renameTarget) setRenameTarget(null);
@@ -679,12 +699,13 @@ export default function PocketDashboard() {
       else if (backupOpen) setBackupOpen(false);
       else if (editingName) setEditingName(false);
       else if (menuOpen) setMenuOpen(false);
+      else if (tripDetailId) setTripDetailId(null);
       else if (activeView !== "home") setActiveView("home");
       setBackTick((tick) => tick + 1);
     }
     window.addEventListener("popstate", goBack);
     return () => window.removeEventListener("popstate", goBack);
-  }, [activeView, addingExpense, backupOpen, categoryPickerOpen, editingName, editingTarget, entryMenu, filtersOpen, lockSheet, menuOpen, renameTarget, repeatPickerOpen]);
+  }, [activeView, addingExpense, backupOpen, categoryPickerOpen, datePicker, editingName, editingTarget, entryMenu, filtersOpen, lockSheet, menuOpen, moreCategoriesOpen, renameTarget, repeatPickerOpen, tripDetailId, tripSheet]);
 
   useEffect(() => {
     // Keeps amounts out of the recent-apps preview and screenshots while the lock is on.
@@ -771,6 +792,7 @@ export default function PocketDashboard() {
           setHiddenCategories(saved.hiddenCategories ?? []);
           setNotes(saved.notes ?? []);
           setSalaryPlans(saved.salaryPlans ?? {});
+          setTrips(saved.trips ?? []);
           setCurrency(parseCurrency(saved.currency));
         }
       }
@@ -833,8 +855,8 @@ export default function PocketDashboard() {
   useEffect(() => {
     if (!hydrated || !theme) return;
     const snapshot: PocketBackup = {
-      app: "Expense Studio", version: 6, exportedAt: new Date().toISOString(),
-      data: { expenses, incomes, recurring, targets, openingBalances, savingsTargets, ownerName, targetAlertsEnabled, theme, customCategories, hiddenCategories, notes, salaryPlans, currency },
+      app: "Expense Studio", version: 7, exportedAt: new Date().toISOString(),
+      data: { expenses, incomes, recurring, targets, openingBalances, savingsTargets, ownerName, targetAlertsEnabled, theme, customCategories, hiddenCategories, notes, salaryPlans, currency, trips },
     };
     const data = JSON.stringify(snapshot);
     try {
@@ -854,7 +876,7 @@ export default function PocketDashboard() {
         .then(() => setStorageError(""))
         .catch(() => setStorageError("Could not save to Expense Studio's local database. Export a backup before closing the app."));
     }
-  }, [currency, customCategories, databaseReady, expenses, hiddenCategories, hydrated, incomes, notes, openingBalances, ownerName, recurring, salaryPlans, savingsTargets, targetAlertsEnabled, targets, theme]);
+  }, [currency, customCategories, databaseReady, expenses, hiddenCategories, hydrated, incomes, notes, openingBalances, ownerName, recurring, salaryPlans, savingsTargets, targetAlertsEnabled, targets, theme, trips]);
 
   useEffect(() => {
     if (!lockConfig) return;
@@ -1006,7 +1028,7 @@ export default function PocketDashboard() {
   const carryOver = hasOpeningBalance ? 0 : closingBalance(openingBalances[previousMonth] ?? 0, previousMonthIncome, previousMonthSpent);
 
   const salaryPlan = salaryPlans[selectedMonth];
-  const bucketLimits = salaryPlan ? categoryLimits(salaryPlan, monthExpenses, availableCategories.map((item) => item.name)) : [];
+  const bucketLimits = salaryPlan ? categoryLimits(salaryPlan, monthExpenses, availableCategories.map((item) => item.name)).filter((item) => item.key !== "invest" || item.limit > 0) : [];
   const limitsLocked = Boolean(salaryPlan) && salaryPlan.lockLimits !== false;
 
   function bucketLimitFor(categoryName: string, entryDate: string, entryAmount: number, ignoreId?: string) {
@@ -1015,6 +1037,8 @@ export default function PocketDashboard() {
     if (!monthSalaryPlan) return null;
     const bucket = bucketForCategory(categoryName);
     const limit = salaryAllocation(monthSalaryPlan)[bucket];
+    // Plans from before the invest share have none; investing then has no limit rather than a zero one.
+    if (bucket === "invest" && limit === 0) return null;
     const used = expenses
       .filter((expense) => expense.id !== ignoreId && expense.date.startsWith(month) && bucketForCategory(expense.category) === bucket)
       .reduce((total, expense) => total + expense.amount, 0);
@@ -1348,8 +1372,8 @@ export default function PocketDashboard() {
   async function deleteAllData() {
     if (!window.confirm("Delete every expense, income, plan, note and setting from this phone? This cannot be undone. Backup files you saved elsewhere are not touched.")) return;
     const empty: PocketBackup = {
-      app: "Expense Studio", version: 6, exportedAt: new Date().toISOString(),
-      data: { expenses: [], incomes: [], recurring: [], targets: {}, openingBalances: {}, savingsTargets: {}, ownerName: defaultOwnerName, targetAlertsEnabled: false, theme: activeTheme, customCategories: [], hiddenCategories: [], notes: [], salaryPlans: {} },
+      app: "Expense Studio", version: 7, exportedAt: new Date().toISOString(),
+      data: { expenses: [], incomes: [], recurring: [], targets: {}, openingBalances: {}, savingsTargets: {}, ownerName: defaultOwnerName, targetAlertsEnabled: false, theme: activeTheme, customCategories: [], hiddenCategories: [], notes: [], salaryPlans: {}, trips: [] },
     };
     try {
       await pendingSnapshotWrite.current.catch(() => undefined);
@@ -1373,7 +1397,7 @@ export default function PocketDashboard() {
     const fileName = `expense-studio-backup-${today()}.json`;
     const backup: PocketBackup = {
       app: "Expense Studio",
-      version: 6,
+      version: 7,
       exportedAt,
       data: {
         expenses,
@@ -1390,6 +1414,7 @@ export default function PocketDashboard() {
         notes,
         salaryPlans,
         currency,
+        trips,
       },
     };
     const backupJson = JSON.stringify(backup, null, 2);
@@ -1496,7 +1521,7 @@ export default function PocketDashboard() {
   async function confirmRestore() {
     if (!restorePreview) return;
     const parsed = restorePreview;
-    const snapshot: PocketBackup = { app: "Expense Studio", version: 6, exportedAt: new Date().toISOString(), data: parsed };
+    const snapshot: PocketBackup = { app: "Expense Studio", version: 7, exportedAt: new Date().toISOString(), data: parsed };
     try {
       await pendingSnapshotWrite.current.catch(() => undefined);
       if (Capacitor.isNativePlatform()) await NativeData.writeSnapshot({ data: JSON.stringify(snapshot) });
@@ -1515,6 +1540,7 @@ export default function PocketDashboard() {
       setHiddenCategories(parsed.hiddenCategories ?? []);
       setNotes(parsed.notes ?? []);
       setSalaryPlans(parsed.salaryPlans ?? {});
+      setTrips(parsed.trips ?? []);
       setCurrency(parseCurrency(parsed.currency));
       setSelectedMonth(monthKey());
       setLedgerFilter("All");
@@ -1550,6 +1576,44 @@ export default function PocketDashboard() {
         ? { ...item, skipDates: [...new Set([...item.skipDates, date])] } : item));
     }
     setDeletedEntry({ type: "income", entry: income });
+  }
+
+  /** Keeps your share of a trip expense in your monthly spending, as one linked expense. */
+  function syncTripExpense(trip: Trip, expenseId: string, item: TripExpense | null) {
+    const id = linkedExpenseId(trip.id, expenseId);
+    const yourShare = item ? expenseShares(item, trip.members.length)[0] ?? 0 : 0;
+    setExpenses((current) => {
+      const rest = current.filter((entry) => entry.id !== id);
+      if (!item || yourShare <= 0) return rest;
+      return [...rest, { id, amount: yourShare, category: item.category, note: `${item.title} (${trip.name})`, label: item.category === "Other" ? trip.name.slice(0, 40) : undefined, date: item.date }];
+    });
+  }
+
+  function removeTripLinks(trip: Trip) {
+    const prefix = `trip:${trip.id}:`;
+    setExpenses((current) => current.filter((entry) => !entry.id.startsWith(prefix)));
+  }
+
+  function openTripFor(expenseId: string) {
+    const tripId = expenseId.split(":")[1];
+    if (!trips.some((trip) => trip.id === tripId)) return false;
+    setEntryMenu(null);
+    setTripDetailId(tripId);
+    setActiveView("trips");
+    window.scrollTo({ top: 0 });
+    return true;
+  }
+
+  async function shareText(text: string) {
+    try {
+      if (navigator.share) { await navigator.share({ text }); return; }
+    } catch (error) {
+      if ((error as Error)?.name === "AbortError") return;
+    }
+    try { await navigator.clipboard?.writeText(text); } catch { /* Clipboard can be unavailable; WhatsApp still gets the text. */ }
+    setShareNotice("Summary copied. Opening WhatsApp…");
+    window.setTimeout(() => setShareNotice(""), 3000);
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
   }
 
   function undoDelete() {
@@ -1743,6 +1807,7 @@ export default function PocketDashboard() {
   }
 
   function openEditExpense(expense: Expense) {
+    if (expense.id.startsWith("trip:") && openTripFor(expense.id)) return;
     setLimitWarning(null);
     setEntryMenu(null);
     setEditingEntry({ type: "expense", id: expense.id });
@@ -1784,6 +1849,27 @@ export default function PocketDashboard() {
   }
 
   const activeTheme = theme ?? "light";
+  const categoryUse = expenses.reduce<Record<string, number>>((counts, item) => { counts[item.category] = (counts[item.category] ?? 0) + 1; return counts; }, {});
+  const monthCategoryUse = monthExpenses.reduce<Record<string, number>>((counts, item) => { counts[item.category] = (counts[item.category] ?? 0) + 1; return counts; }, {});
+  const pickable = categoryCatalog.filter((item) => !hiddenCategories.includes(item.name) || (editingEntry?.type === "expense" && category === item.name));
+  const quickCategories = (() => {
+    const ranked = [...pickable].filter((item) => item.name !== "Other")
+      .sort((a, b) => (categoryUse[b.name] ?? 0) - (categoryUse[a.name] ?? 0) || pickable.indexOf(a) - pickable.indexOf(b))
+      .slice(0, 4);
+    if (category && category !== "Other" && !ranked.some((item) => item.name === category)) {
+      const selected = pickable.find((item) => item.name === category);
+      if (selected) ranked[Math.min(ranked.length, 3)] = selected;
+    }
+    return ranked;
+  })();
+  const moreCategories = pickable.filter((item) => !quickCategories.some((quick) => quick.name === item.name))
+    .filter((item) => item.name.toLocaleLowerCase().includes(categorySearch.trim().toLocaleLowerCase()));
+  const entryDates = new Set([...expenses.map((item) => item.date), ...incomes.map((item) => item.date)]);
+  const shortDate = (value: string) => value === clockDate ? `Today, ${new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00`))}` : new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short" }).format(new Date(`${value}T12:00:00`));
+  const activeTrip = trips.find((trip) => trip.startDate <= clockDate && trip.endDate >= clockDate)
+    ?? [...trips].filter((trip) => trip.endDate >= clockDate).sort((a, b) => a.startDate.localeCompare(b.startDate))[0]
+    ?? null;
+  const unspentPercent = hasAvailableBalance ? Math.max(Math.round((Math.max(balanceDifference, 0) / totalAvailable) * 100), 0) : 0;
   // The lock warning only counts for the exact entry it was shown for.
   const activeLimitWarning = limitWarning?.key === `${Number(amount)}|${category}|${date || today()}` ? limitWarning : null;
   const entryLimit = addingExpense && entryType === "expense"
@@ -1802,6 +1888,7 @@ export default function PocketDashboard() {
           : activeView === "notes" ? "Notes"
           : activeView === "salary" ? "Salary planner"
           : activeView === "privacy" ? "Privacy"
+          : activeView === "trips" ? "Trips"
             : "Account";
 
   if (locked) {
@@ -1839,6 +1926,7 @@ export default function PocketDashboard() {
             <button type="button" onClick={() => changeView("home")}>Home <Icon name="chevronRight" /></button>
             <button type="button" onClick={() => changeView("transactions")}>Transactions <Icon name="chevronRight" /></button>
             <button type="button" onClick={() => changeView("reports")}>Reports <Icon name="chevronRight" /></button>
+            <button type="button" onClick={() => { setTripDetailId(null); changeView("trips"); }}>Trips &amp; splits <Icon name="chevronRight" /></button>
             <button type="button" onClick={() => changeView("categories")}>Category spend <Icon name="chevronRight" /></button>
             <button type="button" onClick={() => changeView("notes")}>Notes <Icon name="chevronRight" /></button>
           </div>
@@ -1852,7 +1940,7 @@ export default function PocketDashboard() {
         </nav>
       </div>}
 
-      {activeView !== "account" && activeView !== "privacy" && <section className="month-nav" aria-label="Choose month">
+      {activeView !== "account" && activeView !== "privacy" && activeView !== "trips" && <section className="month-nav" aria-label="Choose month">
         <button type="button" onClick={() => changeMonth(-1)} aria-label="Previous month"><Icon name="chevronLeft" /></button>
         <strong>{monthLabel(selectedMonth)}</strong>
         <button type="button" onClick={() => changeMonth(1)} aria-label="Next month"><Icon name="chevronRight" /></button>
@@ -1861,41 +1949,41 @@ export default function PocketDashboard() {
       {activeView === "home" && (
         <div className="home-view">
           <div className="home-primary">
-          <section className={targetReached ? "target-card home-plan-card target-card-reached" : "target-card home-plan-card"} aria-labelledby="target-card-title">
-            <div className="target-topline">
-              <div>
-                <span id="target-card-title">Available this month</span>
-              </div>
-              <button className="target-edit" type="button" onClick={openTarget}>{hasOpeningBalance ? "Edit plan" : carryOver > 0 ? "Carry over" : "Set plan"}</button>
+          <section className={targetReached ? "money-card bank-card bank-card-over" : "money-card bank-card"} aria-labelledby="target-card-title">
+            <span className="money-card-ring" aria-hidden="true" />
+            <span className="bank-card-glow" aria-hidden="true" />
+            <div className="bank-card-top">
+              <span className="bank-brand"><span className="bank-logo" aria-hidden="true" />Expense Studio</span>
+              <span className="bank-contactless" aria-hidden="true"><Icon name="contactless" /></span>
             </div>
-            <div className="target-balance-layout">
-              <div>
-                <strong className="spent-total">{hasAvailableBalance ? money.format(totalAvailable) : "Not set"}</strong>
-                <span className="target-balance-subtitle">{targetFromSavings
-                  ? `Spend up to ${money.format(target)} to keep ${money.format(savingsTarget)} saved`
-                  : hasTarget ? `Spending target ${money.format(target)}`
-                  : carryOver > 0 ? `${money.format(carryOver)} left from ${monthLabel(previousMonth)}` : "Set a plan to see your spending limit"}</span>
-                {incomeReceived > 0 && hasOpeningBalance && <span className="target-balance-subtitle">{money.format(openingBalance)} at start + {money.format(incomeReceived)} income</span>}
-              </div>
-              <div
-                className="target-progress-ring"
-                style={{ background: `conic-gradient(${targetReached ? "#ffb3bd" : "var(--hero-ring)"} ${targetProgress}%, rgba(255,255,255,.16) 0)` }}
-                role="progressbar"
-                aria-label="Monthly target used"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(targetProgress)}
-              >
-                <span>{hasTarget ? `${Math.round(rawTargetProgress)}%` : "—"}</span>
-              </div>
+            <span className="bank-chip" aria-hidden="true" />
+            <span id="target-card-title" className="card-label">{hasTarget ? (targetDifference < 0 ? "Over your spending limit" : "Left to spend") : hasAvailableBalance ? "Available this month" : "No plan for this month yet"}</span>
+            <strong className="card-figure card-figure-xl">{hasTarget ? money.format(Math.abs(targetDifference)) : hasAvailableBalance ? money.format(totalAvailable) : money.format(spent)}</strong>
+            {hasTarget && <div className="card-track" role="progressbar" aria-label="Spending limit used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(targetProgress)}><span style={{ width: `${targetProgress}%` }} /></div>}
+            <div className="bank-card-foot">
+              <span><small>Card holder</small><strong>{ownerName === defaultOwnerName ? "You" : ownerName}</strong></span>
+              <span><small>{targetFromSavings ? "Spending limit" : "Monthly limit"}</small><strong>{hasTarget ? money.format(target) : "Not set"}</strong></span>
+              <span><small>Resets</small><strong>{`${String(daysInSelectedMonth).padStart(2, "0")}/${selectedMonth.slice(5, 7)}`}</strong></span>
             </div>
+            <button className="card-edit" type="button" onClick={openTarget}>{hasOpeningBalance ? "Edit plan" : carryOver > 0 ? "Carry over" : "Set plan"}</button>
           </section>
+          <p className="card-caption">{targetFromSavings
+            ? `Spend up to ${money.format(target)} to keep ${money.format(savingsTarget)} saved.`
+            : hasTarget ? `${Math.round(rawTargetProgress)}% of your spending target used.`
+            : carryOver > 0 ? `${money.format(carryOver)} left from ${monthLabel(previousMonth)}. Tap Carry over to use it.` : "Set a plan to see how much you can spend."}
+            {incomeReceived > 0 && hasOpeningBalance ? ` ${money.format(openingBalance)} at start + ${money.format(incomeReceived)} income.` : ""}</p>
           <div className="target-inline-metrics" aria-label="Monthly plan figures">
-            <span><small>Total spent</small><strong>{money.format(spent)}</strong></span>
+            <span><small>Spent</small><strong>{money.format(spent)}</strong></span>
             <span><small>{balanceExceeded ? "Over balance" : "Balance"}</small><strong>{hasAvailableBalance ? money.format(Math.abs(balanceDifference)) : "Not set"}</strong></span>
-            <span><small>{targetDifference < 0 ? "Over limit" : "Left to spend"}</small><strong>{hasTarget ? money.format(Math.abs(targetDifference)) : "Not set"}</strong></span>
+            <span><small>Income</small><strong className={incomeReceived > 0 ? "positive" : ""}>{incomeReceived > 0 ? `+${money.format(incomeReceived)}` : money.format(0)}</strong></span>
           </div>
-
+          {activeTrip && (
+            <button type="button" className="trip-banner" onClick={() => { setTripDetailId(activeTrip.id); changeView("trips"); }}>
+              <span className="row-tile" aria-hidden="true"><Icon name="trip" /></span>
+              <span className="row-copy"><strong>{activeTrip.name}</strong><small>{money.format(activeTrip.expenses.reduce((total, item) => total + item.amount, 0))} spent · {activeTrip.members.length === 1 ? "personal trip" : `${activeTrip.members.length} people`}</small></span>
+              <Icon name="chevronRight" />
+            </button>
+          )}
           {targetReached && (
             <aside className="target-alert" role="status">
               <span className="target-alert-icon"><Icon name="alert" /></span>
@@ -2005,28 +2093,17 @@ export default function PocketDashboard() {
 
       {activeView === "transactions" && (
         <section className="panel transactions-view" id="monthly-expenses" aria-labelledby="all-expenses-title">
-          <article className="transactions-overview-card" aria-label={`${monthLabel(selectedMonth)} spending overview`}>
-            <div>
-              <span className="stat-label">Spent in {monthLabel(selectedMonth)}</span>
-              <strong>{money.format(spent)}</strong>
-              <span>{hasTarget ? (spent > target ? `${money.format(spent - target)} over your spending limit` : `${money.format(target - spent)} left to spend`) : "No spending limit set"}</span>
-            </div>
-            <div className="transactions-overview-side">
-              <div
-                className="transactions-target-ring"
-                style={{ background: `conic-gradient(var(--lime) ${targetProgress}%, rgba(255,255,255,.16) 0)` }}
-                role="progressbar"
-                aria-label="Monthly spending target used"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(targetProgress)}
-              >
-                <span><strong>{hasTarget ? `${Math.round(rawTargetProgress)}%` : "—"}</strong><small>{hasTarget ? "used" : "no limit"}</small></span>
-              </div>
-              <span className="transactions-entry-count">{monthExpenses.length + monthIncomes.length} {monthExpenses.length + monthIncomes.length === 1 ? "entry" : "entries"}</span>
+          <article className="money-card ledger-card" aria-label={`${monthLabel(selectedMonth)} spending overview`}>
+            <span className="money-card-ring" aria-hidden="true" />
+            <div className="bank-card-top"><span className="card-label">Money out, {monthLabel(selectedMonth)}</span><span className="bank-brand bank-brand-small"><span className="bank-logo" aria-hidden="true" />Expense Studio</span></div>
+            <strong className="card-figure">{money.format(spent)}</strong>
+            <span className="card-label">{hasTarget ? (spent > target ? `${money.format(spent - target)} over your spending limit` : `${money.format(target - spent)} left to spend`) : "No spending limit set"}</span>
+            <div className="card-stats">
+              <span><small>Money in</small><strong className="positive">+{money.format(incomeReceived)}</strong></span>
+              <span><small>Entries</small><strong>{monthExpenses.length + monthIncomes.length}</strong></span>
+              <span><small>Limit used</small><strong>{hasTarget ? `${Math.round(rawTargetProgress)}%` : "—"}</strong></span>
             </div>
           </article>
-
           {monthIncomes.length > 0 && (
             <section className="income-ledger" aria-labelledby="income-ledger-title">
               <div className="section-heading income-heading">
@@ -2119,14 +2196,17 @@ export default function PocketDashboard() {
 
       {activeView === "reports" && (
         <section className="reports-view" aria-labelledby="reports-title">
-          <article className="report-summary">
-            <div>
-              <h2 id="reports-title">{ownerHeading} reports</h2>
-            </div>
-            <strong>{money.format(spent)}</strong>
-            <div className="report-plan-metrics">
+          <article className="money-card report-card">
+            <span className="money-card-ring" aria-hidden="true" />
+            <h2 id="reports-title" className="card-label">{ownerHeading} report, {monthLabel(selectedMonth)}</h2>
+            <p className="card-headline">{hasAvailableBalance
+              ? balanceExceeded ? `${money.format(Math.abs(balanceDifference))} more spent than you had` : `${unspentPercent}% of your money is still unspent`
+              : `${money.format(spent)} spent this month`}</p>
+            <div className="card-stats card-stats-wrap">
+              <span><small>Spent</small><strong>{money.format(spent)}</strong></span>
+              <span><small>Daily average</small><strong>{money.format(spent / daysInSelectedMonth)}</strong></span>
+              <span><small>Income</small><strong>{money.format(incomeReceived)}</strong></span>
               <span><small>Starting balance</small><strong>{hasOpeningBalance ? money.format(openingBalance) : "Not set"}</strong></span>
-              <span><small>Income received</small><strong>{money.format(incomeReceived)}</strong></span>
               <span><small>{balanceExceeded ? "Over balance" : "Balance now"}</small><strong>{hasAvailableBalance ? money.format(Math.abs(balanceDifference)) : "Not set"}</strong></span>
               <span><small>Savings goal</small><strong>{hasSavingsTarget ? money.format(savingsTarget) : "Not set"}</strong></span>
             </div>
@@ -2138,7 +2218,6 @@ export default function PocketDashboard() {
                   : `${Math.abs(Math.round(monthChange))}% ${monthChange > 0 ? "higher" : "lower"} than last month`}
             </p>
           </article>
-
           {isCompletedMonth && (
             <article className={`panel month-end-summary ${completedSavingsGoal ? "month-end-summary-success" : "month-end-summary-missed"}`} aria-labelledby="month-end-summary-title">
               <div className="month-end-summary-heading">
@@ -2247,14 +2326,59 @@ export default function PocketDashboard() {
         </section>
       )}
 
-      {activeView === "salary" && (
+      {activeView === "salary" && (() => {
+        const salaryValue = Number(salaryDraft) > 0 ? Number(salaryDraft) : 0;
+        const shareTotal = Object.values(sharesDraft).reduce((sum, share) => sum + share, 0);
+        const ready = shareTotal === 100 && salaryValue > 0;
+        const allocation = ready ? salaryAllocation({ salary: salaryValue, shares: sharesDraft }) : null;
+        const needs = sharesDraft.rent + sharesDraft.food + sharesDraft.health + sharesDraft.travel + sharesDraft.bills;
+        const suggestion = suggestedInvestPercent(salaryValue);
+        const groups = [
+          { label: "Needs", share: needs, color: "#ffffff" },
+          { label: "Wants", share: sharesDraft.flexible, color: "#60a5fa" },
+          { label: "Invest", share: sharesDraft.invest, color: "#34d399" },
+          { label: "Save", share: sharesDraft.savings, color: "#bfdbfe" },
+        ];
+        const step = (key: keyof SalaryPlan["shares"], delta: number) => setSharesDraft((current) => ({ ...current, [key]: Math.min(Math.max(current[key] + delta, 0), 100) }));
+        return (
         <section className="planner-view" aria-labelledby="salary-title">
-          <div className="panel planner-intro"><h2 id="salary-title">Plan your salary</h2><p>Divide your take-home pay. Each share becomes this month&apos;s spending limit for the categories listed under it.</p></div>
-          <form className="panel salary-form" onSubmit={saveSalaryPlan}>
-            <label className="salary-amount">Monthly take-home salary <input type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={salaryDraft} onChange={(event) => setSalaryDraft(event.target.value)} placeholder={`${currencySymbol} Amount`} required /></label>
-            <div className="section-heading"><div><h2>Where it can go</h2></div><span>{Object.values(sharesDraft).reduce((sum, share) => sum + share, 0)}%</span></div>
-            <div className="salary-buckets">{salaryBuckets.map(({ key, label }) => <label key={key}><span>{label}<small>{key === "savings" ? "Becomes your savings goal" : availableCategories.filter((item) => bucketForCategory(item.name) === key).map((item) => item.name).join(", ") || "No category yet"}</small></span><span className="salary-share-input"><input type="number" min="0" max="100" step="1" inputMode="numeric" value={sharesDraft[key]} onChange={(event) => setSharesDraft((current) => ({ ...current, [key]: Number(event.target.value) }))} aria-label={`${label} percentage`} />%</span><strong>{Object.values(sharesDraft).reduce((sum, share) => sum + share, 0) === 100 && Number(salaryDraft) > 0 ? money.format(salaryAllocation({ salary: Number(salaryDraft), shares: sharesDraft })[key]) : "—"}</strong></label>)}</div>
-            <p className="planner-hint">Adjust the percentages to fit your costs. They must add up to 100%.</p>
+          <article className="money-card planner-card">
+            <span className="money-card-ring" aria-hidden="true" />
+            <h2 id="salary-title" className="card-label">Monthly salary, {monthLabel(selectedMonth)}</h2>
+            <strong className="card-figure">{salaryValue ? money.format(salaryValue) : "Enter below"}</strong>
+            <div className="share-bar" aria-hidden="true">{groups.map((group) => group.share > 0 && <span key={group.label} style={{ width: `${group.share}%`, background: group.color }} />)}</div>
+            <div className="card-stats card-stats-four">
+              {groups.map((group) => <span key={group.label}><small>{group.label} {group.share}%</small><strong className={group.label === "Invest" ? "positive" : ""}>{salaryValue ? money.format(Math.round(salaryValue * group.share / 100)) : "—"}</strong></span>)}
+            </div>
+          </article>
+          <form className="salary-form plain-form" onSubmit={saveSalaryPlan}>
+            <label className="field"><span>Monthly take-home salary</span><input type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={salaryDraft} onChange={(event) => { setSalaryDraft(event.target.value); setInvestTipHidden(false); }} placeholder={`${currencySymbol} Amount`} required /></label>
+            {salaryValue > 0 && !investTipHidden && sharesDraft.invest !== suggestion && (
+              <aside className="invest-tip">
+                <Icon name="trend" />
+                <div>
+                  <strong>Suggested for {money.format(salaryValue)}: invest {suggestion}%</strong>
+                  <p>{investBands.map((band, index) => index === investBands.length - 1 ? `Above: ${band.percent}%.` : `${index === 0 ? "Up to" : `${money.format(investBands[index - 1].upTo)} to`} ${money.format(band.upTo)}: ${band.percent}%.`).join(" ")}</p>
+                  <small>A common rule of thumb, not financial advice.</small>
+                  <div className="invest-tip-actions">
+                    <button type="button" onClick={() => { setSharesDraft((current) => withInvestShare(current, suggestion)); setInvestTipHidden(true); }}>Use {suggestion}%</button>
+                    <button type="button" onClick={() => setInvestTipHidden(true)}>Set my own</button>
+                  </div>
+                </div>
+              </aside>
+            )}
+            <div className="section-row"><h3>Where it can go</h3><span className={shareTotal === 100 ? "" : "warning-text"}>{shareTotal}% planned</span></div>
+            <div className="share-rows">
+              {salaryBuckets.map(({ key, label }) => (
+                <div className="share-row" key={key}>
+                  <span className="share-copy"><strong>{label}</strong><small>{allocation ? `${money.format(allocation[key])} a month` : key === "savings" ? "Becomes your savings goal" : key === "invest" ? "SIP, mutual funds, FD" : availableCategories.filter((item) => bucketForCategory(item.name) === key).map((item) => item.name).join(", ") || "No category yet"}</small></span>
+                  <button type="button" className="stepper" onClick={() => step(key, -1)} aria-label={`Less for ${label}`}><Icon name="minus" /></button>
+                  <label className="share-value"><input type="number" min="0" max="100" step="1" inputMode="numeric" value={sharesDraft[key]} onChange={(event) => setSharesDraft((current) => ({ ...current, [key]: Math.min(Math.max(Number(event.target.value) || 0, 0), 100) }))} aria-label={`${label} percentage`} />%</label>
+                  <button type="button" className="stepper" onClick={() => step(key, 1)} aria-label={`More for ${label}`}><Icon name="plus" /></button>
+                </div>
+              ))}
+            </div>
+            <p className="planner-hint">{shareTotal === 100 ? "Each share becomes this month's limit for the categories under it. Record investments with the Invest category." : `Adjust the percentages so they add up to 100%. ${shareTotal > 100 ? `${shareTotal - 100}% too much.` : `${100 - shareTotal}% still to place.`}`}</p>
             <label className="notification-toggle">
               <span><strong>Lock these limits</strong><small>Ask before saving an expense that goes over a share</small></span>
               <input type="checkbox" checked={salaryLockDraft} onChange={(event) => setSalaryLockDraft(event.target.checked)} />
@@ -2266,8 +2390,30 @@ export default function PocketDashboard() {
             {salaryMessage && <p className="form-message" role="status">{salaryMessage}</p>}
             <button className="primary-button" type="submit">Save plan for {monthLabel(selectedMonth)}</button>
           </form>
-          <section className="panel split-estimate" aria-labelledby="split-title"><h2 id="split-title">Split a bill</h2><p>Estimate an equal share before you record your own expense. This does not track other people or settle balances.</p><div><label>Total bill<input type="number" min="0" step="0.01" inputMode="decimal" value={splitAmount} onChange={(event) => setSplitAmount(event.target.value)} placeholder={`${currencySymbol} 0`} /></label><label>People<input type="number" min="2" max="100" step="1" inputMode="numeric" value={splitPeople} onChange={(event) => setSplitPeople(event.target.value)} /></label></div><strong>{Number(splitAmount) > 0 && Number(splitPeople) >= 2 ? `${money.format(Number(splitAmount) / Number(splitPeople))} each` : "Enter a bill to calculate"}</strong></section>
+          <button type="button" className="trip-banner" onClick={() => { setTripDetailId(null); changeView("trips"); }}>
+            <span className="row-tile" aria-hidden="true"><Icon name="people" /></span>
+            <span className="row-copy"><strong>Splitting a bill with friends?</strong><small>Make a trip to track who paid and who owes.</small></span>
+            <Icon name="chevronRight" />
+          </button>
         </section>
+        );
+      })()}
+      {activeView === "trips" && (
+        <TripsScreen
+          trips={trips}
+          setTrips={(update) => setTrips(update)}
+          detailId={tripDetailId}
+          setDetailId={(id) => { setTripDetailId(id); window.scrollTo({ top: 0 }); }}
+          sheet={tripSheet}
+          setSheet={setTripSheet}
+          money={money}
+          today={clockDate}
+          categories={availableCategories}
+          ownerName={ownerName}
+          onTripExpense={syncTripExpense}
+          onTripRemoved={removeTripLinks}
+          share={(text) => { void shareText(text); }}
+        />
       )}
 
       {activeView === "privacy" && (
@@ -2394,8 +2540,8 @@ export default function PocketDashboard() {
         <section className="choice-sheet" role="dialog" aria-modal="true" aria-labelledby="filter-title" onMouseDown={(event) => event.stopPropagation()}>
           <div className="choice-heading"><div><h2 id="filter-title">Filter expenses</h2></div><button type="button" onClick={() => setFiltersOpen(false)} aria-label="Close filters"><Icon name="close" /></button></div>
           <div className="filter-ranges">
-            <label><span>From</span><input type="date" value={filterFrom} min={`${selectedMonth}-01`} max={`${selectedMonth}-31`} onChange={(event) => setFilterFrom(event.target.value)} /></label>
-            <label><span>To</span><input type="date" value={filterTo} min={`${selectedMonth}-01`} max={`${selectedMonth}-31`} onChange={(event) => setFilterTo(event.target.value)} /></label>
+            <div className="filter-date"><span>From</span><button type="button" className="pill-field" onClick={() => setDatePicker("filterFrom")}><Icon name="calendar" />{filterFrom ? shortDate(filterFrom) : "Start of month"}</button></div>
+            <div className="filter-date"><span>To</span><button type="button" className="pill-field" onClick={() => setDatePicker("filterTo")}><Icon name="calendar" />{filterTo ? shortDate(filterTo) : "End of month"}</button></div>
             <label><span>Amount from</span><input type="number" min="0" inputMode="decimal" placeholder={`${currencySymbol} 0`} value={filterMin} onChange={(event) => setFilterMin(event.target.value)} /></label>
             <label><span>Amount up to</span><input type="number" min="0" inputMode="decimal" placeholder="Any" value={filterMax} onChange={(event) => setFilterMax(event.target.value)} /></label>
           </div>
@@ -2424,16 +2570,17 @@ export default function PocketDashboard() {
       <nav className="bottom-nav professional-nav" aria-label="Main app navigation">
         <button type="button" className={activeView === "home" ? "active" : ""} onClick={() => changeView("home")} aria-current={activeView === "home" ? "page" : undefined}><Icon name="home" /><small>Home</small></button>
         <button type="button" className={activeView === "transactions" ? "active" : ""} onClick={() => changeView("transactions")} aria-current={activeView === "transactions" ? "page" : undefined}><Icon name="list" /><small>Transactions</small></button>
+        <span className="nav-add-slot"><button className="floating-add" type="button" onClick={openAddExpense} aria-label="Add expense or income"><Icon name="plus" /></button></span>
+        <button type="button" className={activeView === "trips" ? "active" : ""} onClick={() => { setTripDetailId(null); changeView("trips"); }} aria-current={activeView === "trips" ? "page" : undefined}><Icon name="trip" /><small>Trips</small></button>
         <button type="button" className={activeView === "reports" ? "active" : ""} onClick={() => changeView("reports")} aria-current={activeView === "reports" ? "page" : undefined}><Icon name="chart" /><small>Reports</small></button>
       </nav>
-      <button className="floating-add" type="button" onClick={openAddExpense} aria-label="Add expense or income"><Icon name="plus" /></button>
-
       {entryAdded && (
         <div className="app-toast" role="status" aria-live="polite">
           <Icon name="check" />
           {entryAdded === "income" ? "Income" : "Expense"} added successfully
         </div>
       )}
+      {shareNotice && <div className="app-toast" role="status" aria-live="polite"><Icon name="share" />{shareNotice}</div>}
       {deletedEntry && (
         <div className="app-toast undo-toast" role="status" aria-live="polite">
           Transaction deleted <button type="button" onClick={undoDelete}>Undo</button>
@@ -2442,32 +2589,42 @@ export default function PocketDashboard() {
 
       {addingExpense && (
         <div className="modal-backdrop add-expense-backdrop" role="presentation" onMouseDown={() => setAddingExpense(false)}>
-          <form className="target-modal add-expense-modal" onSubmit={addEntry} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="new-expense-title">
-            <button className="modal-close" type="button" onClick={() => setAddingExpense(false)} aria-label="Close"><Icon name="close" /></button>
-            <h2 id="new-expense-title">{editingEntry ? "Edit" : "Add"} {entryType}</h2>
+          <form className="entry-screen" onSubmit={addEntry} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="new-expense-title">
+            <div className="entry-top">
+              <button className="icon-button" type="button" onClick={() => setAddingExpense(false)} aria-label="Close"><Icon name="close" /></button>
+              {editingEntry
+                ? <h2 id="new-expense-title">Edit {entryType}</h2>
+                : <>
+                  <h2 id="new-expense-title" className="visually-hidden">Add {entryType}</h2>
+                  <div className="segmented entry-type-toggle" role="group" aria-label="Entry type">
+                    <button type="button" className={entryType === "expense" ? "active" : ""} onClick={() => setEntryType("expense")}>Expense</button>
+                    <button type="button" className={entryType === "income" ? "active income-active" : ""} onClick={() => setEntryType("income")}>Income</button>
+                  </div>
+                </>}
+            </div>
 
-            {!editingEntry && <div className="entry-type-toggle" role="group" aria-label="Entry type">
-              <button type="button" className={entryType === "expense" ? "active" : ""} onClick={() => setEntryType("expense")}>Expense</button>
-              <button type="button" className={entryType === "income" ? "active income-active" : ""} onClick={() => setEntryType("income")}>Income</button>
-            </div>}
-
-            <label className="expense-amount-field">
-              <span>Amount</span>
-              <div className="amount-wrap modal-amount-wrap">
+            <div className={entryType === "income" ? "entry-card entry-card-income" : "entry-card"}>
+              <span className="entry-card-glow" aria-hidden="true" /><span className="entry-card-ring" aria-hidden="true" /><span className="entry-card-ring entry-card-ring-small" aria-hidden="true" />
+              <span className="entry-card-label">{entryType === "income" ? "Money in" : "Amount"}</span>
+              <label className="entry-card-amount">
                 <span>{currencySymbol}</span>
-                <input autoFocus value={amount} onChange={(event) => setAmount(event.target.value)} type="number" min="1" step="1" inputMode="decimal" placeholder="0" aria-label={`${entryType} amount`} required />
-              </div>
-            </label>
-
-            {entryType === "expense" ? <div className="paper-entry-row">
-              <span>Category</span>
-              <button type="button" onClick={() => setCategoryPickerOpen(true)} aria-haspopup="dialog" aria-expanded={categoryPickerOpen}>{category}<Icon name="chevronRight" /></button>
-            </div> : (
-              <label className="income-source-field">
-                <span>Source</span>
-                <input value={source} onChange={(event) => setSource(event.target.value)} placeholder="Who or where from?" aria-label="Income source" />
+                <input autoFocus value={amount} onChange={(event) => setAmount(event.target.value)} type="number" min="1" step="1" inputMode="decimal" placeholder="0" aria-label={`${entryType} amount`} required style={{ width: `${Math.max(amount.length, 1) + 0.6}ch` }} />
               </label>
-            )}
+              {entryType === "expense"
+                ? <input className="entry-card-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note" aria-label="Expense note" maxLength={80} />
+                : <input className="entry-card-note" value={source} onChange={(event) => setSource(event.target.value)} placeholder="Who or where from?" aria-label="Income source" maxLength={60} />}
+            </div>
+
+            {entryType === "expense" && <div className="paper-entry-row category-tiles" role="radiogroup" aria-label="Expense category">
+              {quickCategories.map((item) => (
+                <button key={item.name} type="button" role="radio" aria-checked={category === item.name} className={category === item.name ? "category-tile-pick selected" : "category-tile-pick"} onClick={() => setCategory(item.name)}>
+                  <span aria-hidden="true">{item.icon}</span><small>{item.name}</small>
+                </button>
+              ))}
+              <button type="button" className={quickCategories.some((item) => item.name === category) ? "category-tile-pick" : "category-tile-pick selected"} onClick={() => { setCategorySearch(""); setMoreCategoriesOpen(true); }} aria-haspopup="dialog" aria-expanded={moreCategoriesOpen}>
+                <span aria-hidden="true">{quickCategories.some((item) => item.name === category) ? <Icon name="grid" /> : pickable.find((item) => item.name === category)?.icon ?? "🏷️"}</span><small>{quickCategories.some((item) => item.name === category) ? "Other" : category}</small>
+              </button>
+            </div>}
 
             {entryLimit && (
               <p className={entryLimit.left < 0 ? "entry-limit entry-limit-over" : "entry-limit"}>
@@ -2478,29 +2635,25 @@ export default function PocketDashboard() {
             )}
 
             {entryType === "expense" && category === "Other" && (
-              <label className="other-label-field">
+              <label className="field other-label-field">
                 <span>Name within Other (optional)</span>
-                <input value={otherLabelDraft} onChange={(event) => setOtherLabelDraft(event.target.value)} list="other-label-suggestions" maxLength={40} placeholder="e.g. SIP, Gifts, Home" />
-                <small>Use the same name to see its combined total in Other.</small>
+                <input value={otherLabelDraft} onChange={(event) => setOtherLabelDraft(event.target.value)} list="other-label-suggestions" maxLength={40} placeholder="e.g. Gifts, Home" />
                 <datalist id="other-label-suggestions">{existingOtherLabels.map((label) => <option key={label} value={label} />)}</datalist>
               </label>
             )}
-            <div className="details-row modal-details-row">
-              {entryType === "expense" && <label><span>Note</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="What was it for?" aria-label="Expense note" /></label>}
-              <label><span>Date</span><input value={date} onChange={(event) => setDate(event.target.value)} type="date" aria-label="Expense date" required /></label>
+
+            <div className="pill-row">
+              <button type="button" className="pill-field" onClick={() => setDatePicker("entry")} aria-label={`Date: ${shortDate(date || clockDate)}. Change date`}><Icon name="calendar" />{shortDate(date || clockDate)}</button>
+              {!editingEntry && <button className="pill-field repeat-trigger" type="button" onClick={() => setRepeatPickerOpen((open) => !open)} aria-expanded={repeatPickerOpen} aria-controls="repeat-options">
+                <Icon name="repeat" />{repeatFrequency === "none" ? "Does not repeat" : repeatFrequency === "daily" ? "Every day" : repeatFrequency === "weekly" ? "Every week" : repeatFrequency === "monthly" ? "Every month" : "Every year"}
+              </button>}
             </div>
-            {!editingEntry && <div className="repeat-field">
-              <span>Repeat</span>
-              <button className="repeat-trigger" type="button" onClick={() => setRepeatPickerOpen((open) => !open)} aria-expanded={repeatPickerOpen} aria-controls="repeat-options">
-                <span>{repeatFrequency === "none" ? "Does not repeat" : repeatFrequency === "daily" ? "Every day" : repeatFrequency === "weekly" ? "Every week" : repeatFrequency === "monthly" ? "Every month" : "Every year"}</span><Icon name="chevronDown" />
-              </button>
-              {repeatPickerOpen && <div id="repeat-options" className="repeat-options" role="radiogroup" aria-label="Repeat schedule">
-                {([ ["none", "Does not repeat"], ["daily", "Every day"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"] ] as [Frequency | "none", string][]).map(([value, label]) =>
-                  <button type="button" key={value} role="radio" aria-checked={repeatFrequency === value} className={repeatFrequency === value ? "selected" : ""} onClick={() => { setRepeatFrequency(value); setRepeatPickerOpen(false); }}><span>{label}</span><span className="choice-indicator" aria-hidden="true" /></button>
-                )}
-              </div>}
-              {repeatFrequency !== "none" && <small>Due entries are recorded the next time you open Expense Studio on or after their scheduled date.</small>}
+            {!editingEntry && repeatPickerOpen && <div id="repeat-options" className="repeat-options" role="radiogroup" aria-label="Repeat schedule">
+              {([ ["none", "Does not repeat"], ["daily", "Every day"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"] ] as [Frequency | "none", string][]).map(([value, label]) =>
+                <button type="button" key={value} role="radio" aria-checked={repeatFrequency === value} className={repeatFrequency === value ? "selected" : ""} onClick={() => { setRepeatFrequency(value); setRepeatPickerOpen(false); }}><span>{label}</span><span className="choice-indicator" aria-hidden="true" /></button>
+              )}
             </div>}
+            {!editingEntry && repeatFrequency !== "none" && <p className="hint-line">Due entries are recorded the next time you open Expense Studio on or after their date.</p>}
             {activeLimitWarning && (
               <div className="limit-lock-warning" role="alert">
                 <Icon name="lock" />
@@ -2510,20 +2663,63 @@ export default function PocketDashboard() {
                 </div>
               </div>
             )}
-            <button className="primary-button" type="submit">{activeLimitWarning ? "Record over the limit" : editingEntry ? "Save changes" : `Save ${entryType}`}</button>
+            <div className="entry-foot"><button className="primary-button" type="submit">{activeLimitWarning ? "Record over the limit" : editingEntry ? "Save changes" : `Save ${entryType}`}</button></div>
           </form>
         </div>
       )}
 
-      {addingExpense && categoryPickerOpen && <div className="choice-backdrop category-choice-backdrop" role="presentation" onMouseDown={() => setCategoryPickerOpen(false)}>
-        <section className="choice-sheet" role="dialog" aria-modal="true" aria-labelledby="category-picker-title" onMouseDown={(event) => event.stopPropagation()}>
-          <div className="choice-heading"><h2 id="category-picker-title">Choose category</h2><button type="button" onClick={() => setCategoryPickerOpen(false)} aria-label="Close categories"><Icon name="close" /></button></div>
-          <div className="choice-list" role="radiogroup" aria-label="Expense category">
-            {categoryCatalog.filter((item) => !hiddenCategories.includes(item.name) || (editingEntry?.type === "expense" && category === item.name)).map((item) => <button key={item.name} type="button" role="radio" aria-checked={category === item.name} className={category === item.name ? "selected" : ""} onClick={() => { setCategory(item.name); setCategoryPickerOpen(false); }}><span>{item.icon} {item.name}</span><span className="choice-indicator" aria-hidden="true" /></button>)}
+      {addingExpense && moreCategoriesOpen && <div className="choice-backdrop category-choice-backdrop" role="presentation" onMouseDown={() => setMoreCategoriesOpen(false)}>
+        <section className="choice-sheet more-categories" role="dialog" aria-modal="true" aria-labelledby="category-picker-title" onMouseDown={(event) => event.stopPropagation()}>
+          <span className="sheet-handle" aria-hidden="true" />
+          <div className="choice-heading"><div><h2 id="category-picker-title">Other categories</h2><small>The ones you have saved</small></div><button type="button" onClick={() => setMoreCategoriesOpen(false)} aria-label="Close categories"><Icon name="close" /></button></div>
+          <label className="search-field"><Icon name="search" /><input value={categorySearch} onChange={(event) => setCategorySearch(event.target.value)} placeholder="Search categories" aria-label="Search categories" /></label>
+          <div className="choice-list category-rows" role="radiogroup" aria-label="Expense category">
+            {moreCategories.map((item) => <button key={item.name} type="button" role="radio" aria-checked={category === item.name} className={category === item.name ? "selected" : ""} onClick={() => { setCategory(item.name); setMoreCategoriesOpen(false); setCategoryPickerOpen(false); }}>
+              <span className="row-tile" style={{ background: `${item.color}22` }} aria-hidden="true">{item.icon}</span>
+              <span className="row-copy"><strong>{item.name}</strong><small>{monthCategoryUse[item.name] ? `Used ${monthCategoryUse[item.name] === 1 ? "once" : `${monthCategoryUse[item.name]} times`} this month` : customCategories.some((custom) => custom.name === item.name) ? "Saved by you" : categoryUse[item.name] ? `Used ${categoryUse[item.name] === 1 ? "once" : `${categoryUse[item.name]} times`}` : "Built in"}</small></span>
+              <span className="choice-indicator" aria-hidden="true" />
+            </button>)}
+            {moreCategories.length === 0 && <p className="muted-line">No saved category matches “{categorySearch}”.</p>}
           </div>
+          <form className="quick-category" onSubmit={(event) => {
+            event.preventDefault();
+            const name = (quickCategoryDraft || categorySearch).trim().replace(/\s+/g, " ");
+            if (name.length < 2 || name.length > 24) { setCategoryMessage("Use a name between 2 and 24 characters."); return; }
+            const existing = categoryCatalog.find((item) => item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+            if (!existing) {
+              if (customCategories.length >= 40) { setCategoryMessage("The category limit has been reached."); return; }
+              setCustomCategories((current) => [...current, { name, icon: "🏷️", color: "#6999bb" }]);
+            } else if (hiddenCategories.includes(existing.name)) setHiddenCategories((current) => current.filter((item) => item !== existing.name));
+            setCategory(existing?.name ?? name);
+            setQuickCategoryDraft("");
+            setCategoryMessage("");
+            setMoreCategoriesOpen(false);
+          }}>
+            <input value={quickCategoryDraft} onChange={(event) => { setQuickCategoryDraft(event.target.value); setCategoryMessage(""); }} placeholder={categorySearch.trim() ? `Add “${categorySearch.trim()}”` : "New category name"} aria-label="New category name" maxLength={24} />
+            <button type="submit" className="dashed-button"><Icon name="plus" />New category</button>
+          </form>
+          {categoryMessage && moreCategoriesOpen && <p className="plan-error" role="alert">{categoryMessage}</p>}
         </section>
       </div>}
 
+      {datePicker && (
+        <DatePickerSheet
+          title={datePicker === "entry" ? "Pick a date" : datePicker === "filterFrom" ? "Show from" : "Show up to"}
+          value={datePicker === "entry" ? date : datePicker === "filterFrom" ? filterFrom : filterTo}
+          today={clockDate}
+          marked={datePicker === "entry" ? entryDates : undefined}
+          min={datePicker === "entry" ? undefined : datePicker === "filterTo" && filterFrom ? filterFrom : `${selectedMonth}-01`}
+          max={datePicker === "entry" ? undefined : `${selectedMonth}-${String(daysInSelectedMonth).padStart(2, "0")}`}
+          onClose={() => setDatePicker(null)}
+          onClear={datePicker === "entry" ? undefined : () => { if (datePicker === "filterFrom") setFilterFrom(""); else setFilterTo(""); setDatePicker(null); }}
+          onPick={(value) => {
+            if (datePicker === "entry") setDate(value);
+            else if (datePicker === "filterFrom") setFilterFrom(value);
+            else setFilterTo(value);
+            setDatePicker(null);
+          }}
+        />
+      )}
       {editingName && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setEditingName(false)}>
           <form className="target-modal name-modal" onSubmit={saveName} onMouseDown={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="name-title">
@@ -2561,7 +2757,7 @@ export default function PocketDashboard() {
             )}
             {restorePreview && <div className="restore-preview">
               <strong>Restore preview</strong>
-              <span>{restorePreview.expenses.length} expenses · {restorePreview.incomes?.length ?? 0} incomes · {restorePreview.recurring?.length ?? 0} repeating plans</span>
+              <span>{restorePreview.expenses.length} expenses · {restorePreview.incomes?.length ?? 0} incomes · {restorePreview.recurring?.length ?? 0} repeating plans · {restorePreview.trips?.length ?? 0} trips</span>
               <span>Entry dates: {backupDateRange(restorePreview)}</span>
               <span>{new Set([...Object.keys(restorePreview.openingBalances ?? {}), ...Object.keys(restorePreview.targets)]).size} monthly plans</span>
               <p>This replaces the current data on this device. Save a backup of your current data first if you need it.</p>

@@ -25,6 +25,16 @@ const paths = {
   calculator: "M6 3h12v18H6V3ZM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4",
   empty: "M4 13h4l1.5 3h5L16 13h4M4 13l2.5-8h11L20 13v6H4v-6Z",
+  calendar: "M4 6h16v14H4V6ZM4 10h16M8 3v4M16 3v4",
+  trip: "M4 8h16v11H4V8ZM9 8V5h6v3M4 13h16",
+  share: "M12 3v12M7 8l5-5 5 5M5 13v7h14v-7",
+  people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5a6 6 0 0 1 3 5.5",
+  trend: "M3 17l6-6 4 4 8-8M15 7h6v6",
+  minus: "M5 12h14",
+  contactless: "M8.5 8.5a5 5 0 0 1 0 7M12 6a8.5 8.5 0 0 1 0 12M15.5 3.5a12 12 0 0 1 0 17",
+  grid: "M4 4h7v7H4V4ZM13 4h7v7h-7V4ZM4 13h7v7H4v-7ZM13 13h7v7h-7v-7Z",
+  trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+  edit: "M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4",
 } as const;
 
 export type IconName = keyof typeof paths;

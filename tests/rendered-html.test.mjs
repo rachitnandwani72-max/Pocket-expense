@@ -120,8 +120,8 @@ test("supports a monthly target and target-reached notifications", async () => {
   assert.match(dashboard, /Notification\.requestPermission/);
   assert.match(dashboard, /registration\.showNotification/);
   assert.match(dashboard, /pocket-target-notified-/);
-  assert.match(dashboard, /target-progress-ring/);
-  assert.match(dashboard, /transactions-target-ring/);
+  assert.match(dashboard, /money-card bank-card/);
+  assert.match(dashboard, /money-card ledger-card/);
   assert.doesNotMatch(dashboard, /spending target cannot be higher than your starting balance/i);
   assert.doesNotMatch(dashboard, /target and savings goal cannot be more than your starting balance/i);
   assert.doesNotMatch(dashboard, /max=\{balanceDraft/);
@@ -139,7 +139,7 @@ test("exports and safely restores a complete local backup", async () => {
   assert.match(dashboard, /parseBackup/);
   assert.match(dashboard, /openingBalances/);
   assert.match(dashboard, /pocket-incomes-v1/);
-  assert.match(dashboard, /version: 6/);
+  assert.match(dashboard, /version: 7/);
   assert.match(dashboard, /incomes/);
   assert.match(dashboard, /expense-studio-backup-\$\{today\(\)\}\.json/);
   assert.match(dashboard, /Capacitor\.isNativePlatform\(\)/);
@@ -170,8 +170,8 @@ test("exposes the calmer navigation, notes, planning and safe-area controls", as
   const homeView = dashboard.slice(dashboard.indexOf('{activeView === "home" && ('), dashboard.indexOf('{activeView === "notes" && ('));
   assert.doesNotMatch(homeView, /pocket-notes|legacy-add-panel/);
   assert.match(dashboard, /activeView === "notes" && \(/);
-  assert.match(dashboard, /Plan your salary/);
-  assert.match(dashboard, /Split a bill/);
+  assert.match(dashboard, /Monthly take-home salary/);
+  assert.match(dashboard, /Trips &amp; splits|Trips & splits/);
   assert.match(dashboard, /Expense categories/);
   assert.match(css, /pocket-native body::before/);
   assert.match(css, /add-expense-modal \.modal-close/);
